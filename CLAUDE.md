@@ -5,12 +5,26 @@ data; this file covers what is not obvious from the code.
 
 ## Where things stand
 
-- The first draft (menu and Level 1) matches the design document.
-- The user's verdict after playing: it works to spec but **is not much fun yet**.
-  They will bring playtesting notes. Fun now outranks the document's numbers,
-  which it calls starting values. Do not redesign ahead of those notes.
+- The first draft (menu and Level 1) matched the design document. The user found
+  it worked to spec but was not much fun, so **their playtesting notes outrank
+  the document**. Do not redesign ahead of those notes.
+- First round of notes, done. Keep these unless the user says otherwise:
+  - Flight is tight, not floaty: high `grip` and `turn_response`, and a camera
+    that never trails the jet (only its look-ahead eases).
+  - Missiles lock well past the screen edge, in a wide cone. `range` in
+    `weapons.toml` stays inside `radar_range` in `jets.toml`.
+  - No mid-air collisions. Darts fire a burst as they close, then fly past.
+  - The map edge is a wall that player and enemy planes bounce off. Only planes
+    leaving for good (retreat, or a Mule that is done) cross it, going east.
+    Trucks still drive in from beyond it.
+  - Kestrel has 6 bombs, up from 4, because the Bulwark was far better.
+  - Jets can be switched on any pad, keeping the same share of supplies.
+- Second round, done: strong missiles are answered with more enemies, not weaker
+  missiles. Darts build every 12 s, up to 4 per bay. Mules come in growing waves
+  from 2:00 (`[mules]` in `level1.toml`); keep a lull between waves, because
+  constant bombers would mean constant defending.
 - Suspected pacing problem: with the document's hull values, the autopilot wins
-  in 1.5 to 2.7 minutes, before the convoy (4:00) and first Mule (5:00). Par is
+  in about 1.6 minutes, before the first bombers (2:00) and the convoy (4:00). Par is
   12 minutes.
 - Settled: slowing down over a pad is enough to land; one difficulty; macroquad.
 - Chosen here, not in the document: pad hull, kill points, rank thresholds, the
@@ -83,7 +97,7 @@ send keys through libXtst, and capture with ffmpeg's `x11grab`.
   built from and falls back to the embedded copy. A missing file therefore fails
   the build, not the run.
 - Some tuning is still in code: radio trigger distances (`watch`), launch speeds
-  (`take_off`, `respawn`), Mule bomb release (`fly_mule`), radar range (`hud.rs`).
+  (`take_off`, `respawn`), Mule bomb release (`fly_mule`), the wall's inset (`EDGE`).
 - Scenarios quote real numbers (hull left, fuel used), and playthrough tests need
   5 wins in 6. A tuning change can fail them legitimately: update the numbers,
   but find out why if the autopilot stops winning.

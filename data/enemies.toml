@@ -9,6 +9,8 @@ gun_range = 260
 burst = 3
 burst_gap = 0.11
 reload = 1.5
+close_range = 170         # always opens up once per pass inside this...
+close_burst = 4           # ...with this many rounds
 damage = 4
 bullet_speed = 420
 attack_time = 4.0         # breaks off after this long in range
@@ -57,8 +59,7 @@ bullet_speed = 230
 [bay]
 hull = 200
 radius = 30
-dart_every = 20
-mule_every = 60
+dart_every = 12
 
 [mast]
 hull = 120

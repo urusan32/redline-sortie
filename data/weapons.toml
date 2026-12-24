@@ -8,12 +8,12 @@ spread = 2.0              # degrees either side
 
 [missile]
 damage = 40
-cone = 30                 # full width of the lock cone, degrees
-range = 520
-lock_time = 0.55
-speed = 480
-turn_rate = 230
-life = 2.6
+cone = 80                 # full width of the lock cone, degrees
+range = 900               # far past the screen edge (about 320), just inside the radar rim
+lock_time = 0.4
+speed = 620
+turn_rate = 330
+life = 3.5
 cooldown = 0.6
 
 [bomb]

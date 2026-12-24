@@ -9,7 +9,11 @@ use std::sync::Arc;
 
 pub const DT: f32 = 1.0 / 60.0;
 
-/// One tick of player intent. `missile` and `bomb` act while held.
+/// Aircraft bounce off a wall this far inside the edge of the map.
+pub const EDGE: f32 = 16.0;
+
+/// One tick of player intent. `missile` and `bomb` act while held; `swap`
+/// acts once per press.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Input {
     /// -1 is left, 1 is right.
@@ -20,6 +24,8 @@ pub struct Input {
     pub fire: bool,
     pub missile: bool,
     pub bomb: bool,
+    /// Changes to the other jet while landed.
+    pub swap: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -38,40 +44,89 @@ pub enum Cause {
     Fuel,
     Flak,
     Gunfire,
-    Collision,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
-    WheelsUp { first: bool, full: bool },
-    Landed { pad: usize, first: bool, fuel: f32, hull: f32 },
+    WheelsUp {
+        first: bool,
+        full: bool,
+    },
+    Landed {
+        pad: usize,
+        first: bool,
+        fuel: f32,
+        hull: f32,
+    },
     Resupplied,
+    JetSwapped {
+        from: JetKind,
+        to: JetKind,
+    },
+    /// An aircraft came off the wall at the edge of the map.
+    Bounced {
+        pos: Vec2,
+        player: bool,
+    },
     RefillTick,
-    CannonFired { pos: Vec2 },
-    EnemyFired { pos: Vec2 },
-    FlakFired { pos: Vec2 },
-    MissileFired { pos: Vec2 },
+    CannonFired {
+        pos: Vec2,
+    },
+    EnemyFired {
+        pos: Vec2,
+    },
+    FlakFired {
+        pos: Vec2,
+    },
+    MissileFired {
+        pos: Vec2,
+    },
     LockAcquired,
     EmptyClick,
     BombDropped,
     OutOfBombs,
-    BombHit { pos: Vec2 },
-    MissileHit { pos: Vec2 },
-    Hit { pos: Vec2 },
-    PlayerHit { pos: Vec2, damage: f32 },
-    Destroyed { kind: Kind, pos: Vec2 },
+    BombHit {
+        pos: Vec2,
+    },
+    MissileHit {
+        pos: Vec2,
+    },
+    Hit {
+        pos: Vec2,
+    },
+    PlayerHit {
+        pos: Vec2,
+        damage: f32,
+    },
+    Destroyed {
+        kind: Kind,
+        pos: Vec2,
+    },
     DartsLaunched,
     RiverCrossed,
-    MuleLaunched { id: u32 },
-    MuleNearPad { id: u32, pad: usize },
-    PadHit { pad: usize },
-    PadLost { pad: usize },
+    MuleLaunched {
+        id: u32,
+    },
+    MuleNearPad {
+        id: u32,
+        pad: usize,
+    },
+    PadHit {
+        pad: usize,
+    },
+    PadLost {
+        pad: usize,
+    },
     ForwardPadOpened,
     ConvoyArrived,
     ConvoyDestroyed,
     ConvoyEscaped,
     PrimariesDestroyed,
-    PlayerDown { cause: Cause, pos: Vec2, losses: u32 },
+    PlayerDown {
+        cause: Cause,
+        pos: Vec2,
+        losses: u32,
+    },
     Respawned,
     Won,
     Lost,
@@ -111,8 +166,15 @@ pub struct Jet {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ai {
     Patrol,
-    Attack { time: f32 },
-    Break { time: f32, dir: f32 },
+    /// `strafed` once this pass has had its point-blank burst.
+    Attack {
+        time: f32,
+        strafed: bool,
+    },
+    Break {
+        time: f32,
+        dir: f32,
+    },
 }
 
 /// A Dart or a Mule.
@@ -159,7 +221,6 @@ pub struct Site {
     pub max_hull: f32,
     pub aim: f32,
     pub cd: f32,
-    pub mule_cd: f32,
 }
 
 impl Site {
@@ -279,6 +340,28 @@ pub fn angle_diff(a: f32, b: f32) -> f32 {
     (b - a + PI).rem_euclid(TAU) - PI
 }
 
+/// Mirrors an aircraft off the edge of the map. True if it hit.
+fn bounce(pos: &mut Vec2, vel: &mut Vec2, heading: &mut f32, size: Vec2) -> bool {
+    let mut nose = heading_vec(*heading);
+    let mut hit = false;
+    for i in 0..2 {
+        let (low, high) = (EDGE, size[i] - EDGE);
+        let (wall, inward) = match pos[i] {
+            p if p < low => (low, 1.0),
+            p if p > high => (high, -1.0),
+            _ => continue,
+        };
+        pos[i] = (2.0 * wall - pos[i]).clamp(low, high);
+        vel[i] = inward * vel[i].abs();
+        nose[i] = inward * nose[i].abs();
+        hit = true;
+    }
+    if hit {
+        *heading = angle_of(nose);
+    }
+    hit
+}
+
 fn turn_towards(a: f32, b: f32, max: f32) -> f32 {
     a + angle_diff(a, b).clamp(-max, max)
 }
@@ -307,6 +390,9 @@ pub struct World {
     pub outcome: Outcome,
     pub stats: Stats,
     pub events: Vec<Event>,
+    waves_sent: usize,
+    /// Launch time and bay for the rest of the current bomber wave.
+    mules_due: Vec<(f32, usize)>,
     has_landed: bool,
     refill_tick: f32,
     prev: Input,
@@ -319,16 +405,7 @@ impl World {
         let e = &defs.enemies;
         let mut sites = Vec::new();
         let mut site = |kind, p: &crate::level::Placement, hull| {
-            sites.push(Site {
-                kind,
-                name: p.name.clone(),
-                pos: p.pos,
-                hull,
-                max_hull: hull,
-                aim: PI,
-                cd: 0.0,
-                mule_cd: 0.0,
-            })
+            sites.push(Site { kind, name: p.name.clone(), pos: p.pos, hull, max_hull: hull, aim: PI, cd: 0.0 })
         };
         for p in &level.bays {
             site(Kind::Bay, p, e.bay.hull);
@@ -337,9 +414,8 @@ impl World {
         for p in &level.flak {
             site(Kind::Flak, p, e.flak.hull);
         }
-        for (i, s) in sites.iter_mut().filter(|s| s.kind == Kind::Bay).enumerate() {
+        for s in sites.iter_mut().filter(|s| s.kind == Kind::Bay) {
             s.cd = defs.level.timing.first_darts;
-            s.mule_cd = defs.level.timing.first_mule + i as f32 * e.bay.mule_every / level.bays.len() as f32;
         }
         let pads: Vec<Pad> = level
             .pads
@@ -413,6 +489,8 @@ impl World {
             outcome: Outcome::Playing,
             stats: Stats::default(),
             events: vec![],
+            waves_sent: 0,
+            mules_due: vec![],
             has_landed: false,
             refill_tick: 0.0,
             prev: Input::default(),
@@ -491,7 +569,6 @@ impl World {
         self.step_bullets(&defs);
         self.step_missiles(&defs);
         self.step_bombs(&defs);
-        self.step_collisions(&defs);
         self.step_pads();
         self.check_player();
         self.prev = input;
@@ -515,6 +592,10 @@ impl World {
                 self.jet.pos += (target - self.jet.pos) * (DT * 6.0).min(1.0);
                 self.jet.vel = Vec2::ZERO;
                 self.jet.burner = false;
+                if input.swap && !self.prev.swap {
+                    self.swap_jet();
+                }
+                let d = self.def().clone();
                 self.jet.heading += input.turn * d.turn_rate.to_radians() * 0.6 * DT;
                 self.resupply(defs, &d);
                 if input.throttle > 0.3 || input.burner {
@@ -528,16 +609,7 @@ impl World {
                 j.throttle = (j.throttle + input.throttle.clamp(-1.0, 1.0) * travel).clamp(f.min_throttle, top);
                 j.burner = input.burner;
 
-                // Past the edge of the map the jet is brought round to face it again.
-                let size = self.level.size();
-                let mut turn = input.turn.clamp(-1.0, 1.0);
-                let inside = j.pos.clamp(Vec2::splat(24.0), size - 24.0);
-                if inside != j.pos {
-                    let home = angle_diff(j.heading, angle_of(size / 2.0 - j.pos));
-                    if home.abs() > 0.6 {
-                        turn = home.signum();
-                    }
-                }
+                let turn = input.turn.clamp(-1.0, 1.0);
                 j.turn_vel += (turn * d.turn_rate.to_radians() - j.turn_vel) * (f.turn_response * DT).min(1.0);
                 j.heading = (j.heading + j.turn_vel * DT).rem_euclid(TAU);
 
@@ -550,7 +622,10 @@ impl World {
                 let dir = angle_of(j.vel);
                 let swing = angle_diff(dir, j.heading) * (f.grip * DT).min(1.0);
                 j.vel = if j.vel.length_squared() < 1.0 { nose * speed } else { heading_vec(dir + swing) * speed };
-                j.pos = (j.pos + j.vel * DT).clamp(Vec2::ZERO, size);
+                j.pos += j.vel * DT;
+                if bounce(&mut j.pos, &mut j.vel, &mut j.heading, self.level.size()) {
+                    self.events.push(Event::Bounced { pos: j.pos, player: true });
+                }
 
                 let drain = if j.burner {
                     f.drain_burner
@@ -617,6 +692,29 @@ impl World {
         if self.full() {
             self.events.push(Event::Resupplied);
         }
+    }
+
+    /// Trades the parked jet for the other one, which comes with the same share
+    /// of hull, fuel and ammo. Swapping is never a quicker way to resupply.
+    fn swap_jet(&mut self) {
+        let (from, to) = (self.kind, self.kind.other());
+        let (old, new) = (self.defs.jets.get(from), self.defs.jets.get(to));
+        let j = &mut self.jet;
+        j.hull = (j.hull * new.hull / old.hull).min(new.hull);
+        j.fuel = (j.fuel * new.fuel / old.fuel).min(new.fuel);
+        let slots = [
+            (&mut j.rounds, old.rounds, new.rounds),
+            (&mut j.missiles, old.missiles, new.missiles),
+            (&mut j.bombs, old.bombs, new.bombs),
+        ];
+        // Part rounds are kept, so changing back and forth loses nothing.
+        for (part, (have, was, max)) in j.refill.iter_mut().zip(slots) {
+            let total = (*have as f32 + *part) * max as f32 / was as f32;
+            *have = (total as u32).min(max);
+            *part = if *have == max { 0.0 } else { total.fract() };
+        }
+        self.kind = to;
+        self.events.push(Event::JetSwapped { from, to });
     }
 
     fn take_off(&mut self) {
@@ -769,13 +867,22 @@ impl World {
         let m = &defs.weapons.missile;
         let half = (m.cone / 2.0).to_radians();
         let (pos, heading) = (self.jet.pos, self.jet.heading);
-        let nearest = self
+        // Near and ahead is best. The current target is favoured, or the lock
+        // would keep starting again as planes cross in a cone this wide.
+        let current = self.lock.map(|l| l.0);
+        let rank = |p: &Plane| {
+            let off = angle_diff(heading, angle_of(p.pos - pos)).abs() / half;
+            p.pos.distance(pos) * (1.0 + off) * if current == Some(p.id) { 0.6 } else { 1.0 }
+        };
+        let best = self
             .planes
             .iter()
             .filter(|p| p.pos.distance(pos) < m.range && angle_diff(heading, angle_of(p.pos - pos)).abs() < half)
-            .min_by(|a, b| a.pos.distance_squared(pos).total_cmp(&b.pos.distance_squared(pos)))
+            // Leave alone what the missiles already in the air will finish.
+            .filter(|p| self.missiles.iter().filter(|s| s.target == p.id).count() as f32 * m.damage < p.hull)
+            .min_by(|a, b| rank(a).total_cmp(&rank(b)))
             .map(|p| p.id);
-        self.lock = nearest.filter(|_| self.jet.missiles > 0).map(|id| {
+        self.lock = best.filter(|_| self.jet.missiles > 0).map(|id| {
             let had = self.lock.filter(|l| l.0 == id).map_or(0.0, |l| l.1);
             let now = (had + DT / m.lock_time).min(1.0);
             if had < 1.0 && now >= 1.0 {
@@ -833,7 +940,6 @@ impl World {
                 continue;
             }
             self.sites[i].cd -= DT;
-            self.sites[i].mule_cd -= DT;
             if self.sites[i].cd <= 0.0 {
                 let mine = self.planes.iter().filter(|p| p.kind == Kind::Dart && p.bay == i).count();
                 if mine < cap {
@@ -845,12 +951,8 @@ impl World {
                     self.sites[i].cd = 0.25;
                 }
             }
-            if self.sites[i].mule_cd <= 0.0 {
-                self.sites[i].mule_cd += defs.enemies.bay.mule_every;
-                let id = self.spawn_plane(defs, Kind::Mule, i);
-                self.events.push(Event::MuleLaunched { id });
-            }
         }
+        self.launch_mules(defs);
         if launched {
             self.events.push(Event::DartsLaunched);
         }
@@ -877,6 +979,34 @@ impl World {
         }
     }
 
+    fn launch_mules(&mut self, defs: &Defs) {
+        let m = &defs.level.mules;
+        if self.clock >= m.first + self.waves_sent as f32 * m.every {
+            let size = m.waves.get(self.waves_sent).or(m.waves.last()).copied().unwrap_or(0);
+            self.waves_sent += 1;
+            let (mut all, mut up) = (0, vec![]);
+            for (i, s) in self.sites.iter().enumerate().filter(|(_, s)| s.kind == Kind::Bay) {
+                all += 1;
+                if s.alive() {
+                    up.push(i);
+                }
+            }
+            // Each bay builds its share, so a wrecked one thins every wave.
+            for k in 0..(size * up.len()).div_ceil(all) {
+                self.mules_due.push((self.clock + k as f32 * m.gap, up[k % up.len()]));
+            }
+        }
+        while let Some(&(at, bay)) = self.mules_due.first()
+            && self.clock >= at
+        {
+            self.mules_due.remove(0);
+            if self.sites[bay].alive() {
+                let id = self.spawn_plane(defs, Kind::Mule, bay);
+                self.events.push(Event::MuleLaunched { id });
+            }
+        }
+    }
+
     fn step_planes(&mut self, defs: &Defs) {
         let mut planes = std::mem::take(&mut self.planes);
         let spots: Vec<(u32, Vec2)> = planes.iter().map(|p| (p.id, p.pos)).collect();
@@ -886,6 +1016,12 @@ impl World {
                 _ => self.fly_dart(defs, p, &spots),
             }
             p.pos += p.vel * DT;
+            // The wall holds everything except planes going home for good.
+            let leaving = self.primaries_down || (p.kind == Kind::Mule && p.target_pad.is_none());
+            let out = leaving && p.pos.x > self.level.size().x - EDGE;
+            if !out && bounce(&mut p.pos, &mut p.vel, &mut p.heading, self.level.size()) {
+                self.events.push(Event::Bounced { pos: p.pos, player: false });
+            }
             if !p.crossed && p.pos.x < self.level.river_x(p.pos.y) {
                 p.crossed = true;
                 if p.kind == Kind::Dart {
@@ -910,26 +1046,36 @@ impl World {
         if !sees {
             p.ai = Ai::Patrol;
         } else if p.ai == Ai::Patrol {
-            p.ai = Ai::Attack { time: 0.0 };
+            p.ai = Ai::Attack { time: 0.0, strafed: false };
         }
         let mut want = match &mut p.ai {
             Ai::Patrol if self.primaries_down => 0.0,
             Ai::Patrol => {
-                // Orbit the bay it came from.
+                // Orbit the bay it came from, inside the edge of the map.
+                let room = p.start.min(self.level.size() - p.start).min_element() - EDGE - 20.0;
+                let orbit = room.clamp(130.0, 240.0);
                 let out = p.pos - p.start;
                 let r = out.length();
-                angle_of(out) + PI / 2.0 + ((r - 240.0) / 160.0).clamp(-1.2, 1.2)
+                angle_of(out) + PI / 2.0 + ((r - orbit) / 160.0).clamp(-1.2, 1.2)
             }
-            Ai::Attack { time } => {
+            Ai::Attack { time, strafed } => {
                 if dist < d.gun_range * 1.2 {
                     *time += DT;
                 }
                 let lead = self.jet.pos + self.jet.vel * (dist / d.bullet_speed).min(0.8);
                 let aim = angle_of(lead - p.pos);
-                if *time > d.attack_time || dist < 46.0 {
+                let off = angle_diff(p.heading, aim).abs();
+                if dist < d.close_range && off < 0.35 && !*strafed {
+                    *strafed = true;
+                    p.burst = d.close_burst;
+                    p.gun_cd = 0.0;
+                }
+                let steady = if p.burst > 0 { 0.5 } else { 0.2 };
+                if *time > d.attack_time || dist < 30.0 {
                     let dir = self.rng.signed().signum();
                     p.ai = Ai::Break { time: d.break_time, dir };
-                } else if dist < d.gun_range && p.gun_cd <= 0.0 && angle_diff(p.heading, aim).abs() < 0.2 {
+                    p.burst = 0;
+                } else if dist < d.gun_range && p.gun_cd <= 0.0 && off < steady {
                     if p.burst == 0 {
                         p.burst = d.burst;
                     }
@@ -946,9 +1092,10 @@ impl World {
                 *time -= DT;
                 let away = angle_of(-to) + *dir * 0.7;
                 if *time <= 0.0 {
-                    p.ai = Ai::Attack { time: 0.0 };
+                    p.ai = Ai::Attack { time: 0.0, strafed: false };
                 }
-                away
+                // Carry on straight through the player before turning away.
+                if angle_diff(p.heading, angle_of(to)).abs() < 1.2 { p.heading } else { away }
             }
         };
         // Keep the flight from stacking into one dot.
@@ -1181,21 +1328,6 @@ impl World {
             false
         });
         self.bombs = bombs;
-        self.sweep(defs);
-    }
-
-    fn step_collisions(&mut self, defs: &Defs) {
-        if !self.flying() || self.jet.shield > 0.0 {
-            return;
-        }
-        let (pos, r) = (self.jet.pos, defs.jets.flight.radius);
-        let ram = defs.jets.flight.ram_damage;
-        if let Some(p) = self.planes.iter_mut().find(|p| p.pos.distance(pos) < r + plane_radius(defs, p.kind) * 0.8) {
-            p.hull -= ram;
-            self.hurt_player(ram, Cause::Collision);
-            // Long enough to fly clear of a Mule before it can bite again.
-            self.jet.shield = self.jet.shield.max(0.6);
-        }
         self.sweep(defs);
     }
 

@@ -80,6 +80,7 @@ die_01 = { who = "elder", text = "No. No, that’s not how it went. Let me tell 
 die_02 = { who = "elder", text = "No. Redline had more fuel than that." }
 die_03 = { who = "elder", text = "Not the bridge. It didn’t end at the bridge." }
 die_04 = { who = "elder", text = "No, Redline saw that one coming." }
+# Unused since mid-air collisions were removed.
 die_05 = { who = "elder", text = "That’s just silly. Go back." }
 die_06 = { who = "elder", text = "Bear with me. I’ll get it right." }
 die_07 = { who = "elder", text = "There are a lot of ways this could have gone." }

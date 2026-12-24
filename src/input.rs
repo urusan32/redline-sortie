@@ -46,6 +46,7 @@ impl Devices {
                 fire: held(&[KeyCode::Space]),
                 missile: held(&[KeyCode::J]),
                 bomb: held(&[KeyCode::K]),
+                swap: key(&[KeyCode::Q]),
             },
             up: key(&[KeyCode::W, KeyCode::Up]),
             down: key(&[KeyCode::S, KeyCode::Down]),
@@ -73,6 +74,7 @@ impl Devices {
                 Button::Select => c.map = true,
                 // Taps shorter than a frame still count.
                 Button::West => c.flight.missile = true,
+                Button::North => c.flight.swap = true,
                 _ => {}
             }
         }

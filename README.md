@@ -9,9 +9,9 @@ Steam Deck.
 
 ![Title screen](docs/title.png)
 
-**Status: first draft.** The menu and Level 1, Varn Valley, are playable from
-briefing to debrief. The art and sound are placeholders, and the balance has
-not been tuned by playtesting yet.
+**Status: early draft.** The menu and Level 1, Varn Valley, are playable from
+briefing to debrief. The art and sound are placeholders, and the balance is
+still being tuned from playtesting.
 
 ## Play
 
@@ -33,6 +33,7 @@ The first build takes a few minutes.
 | Cannon (hold) | Space | Right bumper |
 | Missile | J | X |
 | Bomb | K | B |
+| Switch jet (while landed) | Q | Y |
 | Large map | Tab | View |
 | Pause | Esc | Start |
 | Fullscreen | F11 | |
@@ -44,13 +45,22 @@ Destroy both launch bays and the radar mast on the east bank, then land.
 - **The jet never stops.** To land, slow to under 120 over a pad and stay over
   it for a second. You refuel, rearm and repair while parked, and can leave
   whenever you like.
-- **Each weapon has a job.** Missiles only lock aircraft. Bombs are for anything
+- **Try both jets.** Switch between the Kestrel and the Bulwark on any pad. The
+  other jet has the same share of fuel, hull and ammo, so it is not a shortcut
+  to a full tank.
+- **Each weapon has a job.** Missiles only lock aircraft, but
+  from far beyond the edge of the screen: put a dot inside the wedge on your
+  radar, wait for the chirp and fire. Bombs are for anything
   on the ground: drop when the cross is on the target. The cannon hits both, but
   does half damage to ground targets.
 - **Clear the three flak nests at the bridge** and a second pad opens closer to
   the front.
 - **Bring down the radar mast** and enemy fighters lose you at a distance.
-- **Watch for bombers.** Lose every pad and your next crash ends the mission.
+- **Planes pass through each other**, so there is no ramming. Fighters fire a
+  burst as they close, so do not sit in front of them.
+- **The edge of the map is a wall.** You and enemy planes bounce off it unharmed.
+- **Watch for bombers.** They come in growing waves, with time between them to
+  attack. Destroying a launch bay halves every wave after it. Lose every pad and your next crash ends the mission.
 
 ![Bombing the flak line at the bridge](docs/flak-line.png)
 

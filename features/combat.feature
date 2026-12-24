@@ -37,7 +37,7 @@ Feature: Combat
   Scenario: Destroying the convoy slows Dart production by half
     Given a Kestrel in flight
     When the convoy is destroyed
-    Then each bay builds a Dart every 30 seconds
+    Then each bay builds a Dart every 18 seconds
 
   Scenario: The mission is won by landing after the last primary falls
     Given a Kestrel in flight
@@ -45,3 +45,19 @@ Feature: Combat
     Then the mission is still being played
     When the player lands on a pad
     Then the mission is won
+
+  Scenario: Missiles reach Darts far beyond the edge of the screen
+    Given a Kestrel in flight with a Dart 850 units away
+    When the player holds the missile button for 4 seconds
+    Then the Dart is destroyed
+
+  Scenario: Planes pass through each other
+    Given a Kestrel in flight with a Dart on top of it
+    When the world steps for 0.1 seconds at cruise
+    Then neither aircraft is damaged
+
+  Scenario: A Dart fires a burst as it closes, then flies on past
+    Given a Kestrel in flight with a Dart head on
+    When the world steps for 2 seconds at cruise
+    Then the Dart has hit the player with gunfire
+    And the Dart is behind the player

@@ -62,10 +62,12 @@ impl Mission {
         }
         self.latched.missile |= c.flight.missile;
         self.latched.bomb |= c.flight.bomb;
+        self.latched.swap |= c.flight.swap;
         self.owed = (self.owed + dt).min(0.1);
         while self.owed >= DT {
             self.owed -= DT;
-            let input = Input { missile: self.latched.missile, bomb: self.latched.bomb, ..c.flight };
+            let Input { missile, bomb, swap, .. } = self.latched;
+            let input = Input { missile, bomb, swap, ..c.flight };
             self.latched = Input::default();
             self.step(input, audio);
         }
@@ -121,6 +123,8 @@ impl Mission {
                 audio.play_at("bomb", self.world.pads[pad].pos, ear, 0.8);
             }
             Event::Landed { .. } => audio.play("landed"),
+            Event::JetSwapped { .. } => audio.play("ui_ok"),
+            Event::Bounced { player: true, .. } => audio.play_with("landed", 0.0, 0.0, 1.5),
             Event::RefillTick => audio.play_with("refill", 0.0, 0.0, 0.9 + 0.5 * self.world.fuel_frac()),
             Event::Resupplied | Event::ForwardPadOpened => audio.play("resupplied"),
             Event::WheelsUp { .. } | Event::Respawned => audio.play("takeoff"),
@@ -221,6 +225,7 @@ impl Mission {
         if w.jet.shield > 0.0 && w.flying() && w.stats.jets_lost > 0 {
             art.centred("RELAUNCHED", W / 2.0, 40.0, pal::ICE, 1.0);
         }
+        hud::jet_card(art, w, gamepad);
         if w.nearest_pad(w.jet.pos).is_none() && w.flying() {
             art.centred("NO PADS LEFT", W / 2.0, 40.0, pal::RED, 1.0);
         }

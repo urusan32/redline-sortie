@@ -5,24 +5,33 @@ par_time = 720
 first_darts = 60
 convoy_call = 230
 convoy = 240
-first_mule = 300
 forward_pad_delay = 60    # "Give me a minute and you'll have a second pad"
 respawn = 3.0
 resupply = 6.0            # empty to full
 land_hold = 1.0
 land_speed = 120
 
-# How many Darts each bay keeps in the air, from a given time onward. The
-# design caps this at 3; it is stepped so beats 2 and 3 have room to teach.
+# Bombers come in waves, with a lull between them for going on the attack.
+# A wave takes 20 to 40 s to reach a pad.
+[mules]
+first = 120
+every = 100               # from the start of one wave to the start of the next
+gap = 2.5                 # between launches within a wave
+waves = [1, 3, 4, 5, 6]   # Mules per wave; the last repeats. Fewer bays, fewer Mules
+
+# How many Darts each bay keeps in the air, from a given time onward.
 [[dart_cap]]
 from = 60
 max = 1
 [[dart_cap]]
-from = 210
+from = 120
 max = 2
 [[dart_cap]]
-from = 420
+from = 210
 max = 3
+[[dart_cap]]
+from = 360
+max = 4
 
 [pads]
 radius = 72

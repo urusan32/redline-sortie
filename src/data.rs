@@ -20,6 +20,15 @@ pub enum JetKind {
     Bulwark,
 }
 
+impl JetKind {
+    pub fn other(self) -> Self {
+        match self {
+            Self::Kestrel => Self::Bulwark,
+            Self::Bulwark => Self::Kestrel,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct JetDef {
     pub name: String,
@@ -50,7 +59,7 @@ pub struct Flight {
     pub drain_burner: f32,
     pub radius: f32,
     pub spawn_shield: f32,
-    pub ram_damage: f32,
+    pub radar_range: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -119,6 +128,8 @@ pub struct DartDef {
     pub burst: u32,
     pub burst_gap: f32,
     pub reload: f32,
+    pub close_range: f32,
+    pub close_burst: u32,
     pub damage: f32,
     pub bullet_speed: f32,
     pub attack_time: f32,
@@ -178,7 +189,6 @@ pub struct BayDef {
     pub hull: f32,
     pub radius: f32,
     pub dart_every: f32,
-    pub mule_every: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -203,12 +213,19 @@ pub struct Timing {
     pub first_darts: f32,
     pub convoy_call: f32,
     pub convoy: f32,
-    pub first_mule: f32,
     pub forward_pad_delay: f32,
     pub respawn: f32,
     pub resupply: f32,
     pub land_hold: f32,
     pub land_speed: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct MuleWaves {
+    pub first: f32,
+    pub every: f32,
+    pub gap: f32,
+    pub waves: Vec<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -248,6 +265,7 @@ pub struct LevelDef {
     pub name: String,
     pub par_time: f32,
     pub timing: Timing,
+    pub mules: MuleWaves,
     pub dart_cap: Vec<DartCap>,
     pub pads: PadDef,
     pub score: ScoreDef,

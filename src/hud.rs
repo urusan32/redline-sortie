@@ -5,12 +5,11 @@ use macroquad::prelude::*;
 use redline_sortie::{
     data::{Line, Voice},
     radio::speaker,
-    world::{Convoy, JetState, Kind, PadState, World},
+    world::{Convoy, JetState, Kind, PadState, World, heading_vec},
 };
 
-const RADAR: Vec2 = vec2(W - 56.0, H - 56.0);
-const RADAR_R: f32 = 48.0;
-const RADAR_RANGE: f32 = 1000.0;
+pub const RADAR: Vec2 = vec2(W - 56.0, H - 56.0);
+pub const RADAR_R: f32 = 48.0;
 
 pub fn draw(art: &Art, w: &World, time: f32) {
     let j = &w.jet;
@@ -51,6 +50,10 @@ pub fn draw(art: &Art, w: &World, time: f32) {
         draw_rectangle(x, 19.0, 8.0, 5.0, pal::INK);
         draw_rectangle(x + 1.0, 20.0, 6.0, 3.0, if s.alive() { pal::ORCHID } else { pal::STEEL });
     }
+    let bombers = w.planes.iter().filter(|p| p.kind == Kind::Mule && p.target_pad.is_some()).count();
+    if bombers > 0 {
+        art.centred(&format!("BOMBERS INBOUND: {bombers}"), W / 2.0, 27.0, pal::ORANGE, 1.0);
+    }
     draw_radar(w, time);
 }
 
@@ -60,12 +63,23 @@ fn draw_radar(w: &World, time: f32) {
     draw_circle(c.x, c.y, RADAR_R + 1.0, pal::STEEL);
     draw_circle(c.x, c.y, RADAR_R, Color::from_rgba(16, 26, 34, 255));
     let me = w.jet.pos;
-    let place = |p: Vec2| (p - me) / RADAR_RANGE * RADAR_R;
+    let range = w.defs.jets.flight.radar_range;
+    let place = |p: Vec2| (p - me) / range * RADAR_R;
+
+    // Where the missile seeker is looking.
+    if w.flying() && w.jet.missiles > 0 {
+        let m = &w.defs.weapons.missile;
+        let reach = (m.range / range).min(1.0) * RADAR_R;
+        let rim = |t: f32| c + heading_vec(w.jet.heading + t * (m.cone / 2.0).to_radians()) * reach;
+        for i in -4..4 {
+            draw_triangle(c, rim(i as f32 / 4.0), rim((i + 1) as f32 / 4.0), Color::from_rgba(30, 48, 58, 255));
+        }
+    }
 
     // The river, for bearings.
     let mut last: Option<Vec2> = None;
     for i in -10..=10 {
-        let y = me.y + i as f32 * RADAR_RANGE / 10.0;
+        let y = me.y + i as f32 * range / 10.0;
         let p = place(vec2(w.level.river_x(y), y));
         let on = p.length() < RADAR_R && y >= 0.0 && y <= w.level.size().y;
         if let (Some(a), true) = (last, on) {
@@ -109,8 +123,19 @@ fn draw_radar(w: &World, time: f32) {
         let mule = p.kind == Kind::Mule;
         dot(p.pos, if mule { 2.0 } else { 1.0 }, if mule { pal::ORANGE } else { pal::YELLOW }, mule);
     }
-    let n = redline_sortie::world::heading_vec(w.jet.heading);
+    if let Some((id, full)) = w.lock
+        && let Some(p) = w.planes.iter().find(|p| p.id == id)
+    {
+        let q = (c + place(p.pos).clamp_length_max(RADAR_R - 2.0)).round();
+        draw_rectangle_lines(q.x - 4.0, q.y - 4.0, 8.0, 8.0, 2.0, lock_colour(full));
+    }
+    let n = heading_vec(w.jet.heading);
     draw_line(c.x - n.x * 2.0, c.y - n.y * 2.0, c.x + n.x * 5.0, c.y + n.y * 5.0, 2.0, pal::WHITE);
+}
+
+/// The seeker's colour while it builds a lock and once it has one.
+pub fn lock_colour(full: f32) -> Color {
+    if full >= 1.0 { pal::RED } else { pal::YELLOW }
 }
 
 pub fn voice_colour(v: Voice) -> Color {
@@ -137,6 +162,19 @@ pub fn subtitle(art: &Art, line: &Line, text: &str, time: f32, y: f32) {
         left = left.saturating_sub(row.chars().count());
         art.text(&shown, x + 8.0, y + 15.0 + i as f32 * 11.0, pal::WHITE, 1.0);
     }
+}
+
+/// While parked: which jet this is, and how to change it.
+pub fn jet_card(art: &Art, w: &World, gamepad: bool) {
+    if !matches!(w.jet.state, JetState::Landed { .. }) {
+        return;
+    }
+    let d = w.def();
+    draw_rectangle(W / 2.0 - 130.0, 36.0, 260.0, 40.0, fade(pal::INK, 0.8));
+    art.centred(&d.name, W / 2.0, 41.0, pal::WHITE, 1.0);
+    art.centred(&d.role, W / 2.0, 52.0, pal::SILVER, 1.0);
+    let other = &w.defs.jets.get(w.kind.other()).name;
+    art.centred(&format!("[{}] Switch to {other}", if gamepad { "Y" } else { "Q" }), W / 2.0, 64.0, pal::YELLOW, 1.0);
 }
 
 /// What the player has already done, so prompts stop once they are learned.

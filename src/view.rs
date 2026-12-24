@@ -1,6 +1,7 @@
 //! Draws the world: terrain, units, effects and the two kinds of map.
 
 use crate::art::{Art, H, W, fade, pal};
+use crate::hud;
 use macroquad::prelude::*;
 use redline_sortie::{
     level::Level,
@@ -32,6 +33,8 @@ struct Scorch {
 
 /// Everything on screen that the simulation does not care about.
 pub struct View {
+    /// How far ahead of the jet the camera looks.
+    lead: Vec2,
     cam: Vec2,
     shake: f32,
     particles: Vec<Particle>,
@@ -42,7 +45,7 @@ pub struct View {
 
 impl View {
     pub fn new(w: &World) -> Self {
-        Self { cam: w.jet.pos, shake: 0.0, particles: vec![], scorches: vec![], time: 0.0, seed: 7 }
+        Self { lead: Vec2::ZERO, cam: w.jet.pos, shake: 0.0, particles: vec![], scorches: vec![], time: 0.0, seed: 7 }
     }
 
     fn rnd(&mut self) -> f32 {
@@ -127,7 +130,21 @@ impl View {
                     self.explosion(w.pads[pad].pos, 3.0);
                     self.scorch(w.pads[pad].pos, 44.0);
                 }
-                Event::Respawned => self.cam = w.jet.pos,
+                Event::Respawned => self.lead = Vec2::ZERO,
+                Event::Bounced { pos, player } => {
+                    self.burst(pos, 8, 130.0, 1.0, 0.35, Look::Spark);
+                    self.particles.push(Particle {
+                        pos,
+                        vel: Vec2::ZERO,
+                        age: 0.0,
+                        life: 0.25,
+                        size: 18.0,
+                        look: Look::Ring,
+                    });
+                    if player {
+                        self.shake = self.shake.max(2.0);
+                    }
+                }
                 _ => {}
             }
         }
@@ -160,7 +177,9 @@ impl View {
 
         let lead = if w.jet.vel.length_squared() > 1.0 { w.jet.vel.normalize() * 80.0 } else { Vec2::ZERO };
         if !matches!(w.jet.state, JetState::Down { .. }) {
-            self.cam += (w.jet.pos + lead - self.cam) * (dt * 5.0).min(1.0);
+            // Only the lead eases. A camera that trails the jet makes it feel loose.
+            self.lead += (lead - self.lead) * (dt * 4.0).min(1.0);
+            self.cam = w.jet.pos + self.lead;
         }
         self.shake = (self.shake - dt * 14.0).max(0.0);
     }
@@ -180,6 +199,7 @@ impl View {
         };
 
         draw_terrain(art, &w.level, origin);
+        self.draw_edge(size, origin);
         for s in &self.scorches {
             if seen(s.pos, s.size) {
                 let p = at(s.pos).round();
@@ -282,7 +302,7 @@ impl View {
         }
         self.draw_jet(art, w, at(w.jet.pos + w.jet.vel * ahead), shadow);
         self.draw_particles(origin, true);
-        self.draw_sights(w, origin, ahead);
+        self.draw_sights(art, w, origin, ahead);
     }
 
     fn draw_jet(&self, art: &Art, w: &World, p: Vec2, shadow: Vec2) {
@@ -309,7 +329,24 @@ impl View {
         }
     }
 
-    fn draw_sights(&self, w: &World, origin: Vec2, ahead: f32) {
+    /// The wall round the map: a row of lights running along it.
+    fn draw_edge(&self, size: Vec2, origin: Vec2) {
+        let (a, b) = (vec2(4.0, 4.0) - origin, size - 4.0 - origin);
+        for (p, q) in [(a, vec2(b.x, a.y)), (vec2(b.x, a.y), b), (b, vec2(a.x, b.y)), (vec2(a.x, b.y), a)] {
+            draw_line(p.x, p.y, q.x, q.y, 2.0, fade(pal::ICE, 0.35));
+            let (dir, len) = ((q - p).normalize(), p.distance(q));
+            let mut d = self.time * 40.0 % 48.0;
+            while d < len {
+                let at = (p + dir * d).round();
+                if at.x > -4.0 && at.y > -4.0 && at.x < W + 4.0 && at.y < H + 4.0 {
+                    draw_rectangle(at.x - 2.0, at.y - 2.0, 4.0, 4.0, pal::ICE);
+                }
+                d += 48.0;
+            }
+        }
+    }
+
+    fn draw_sights(&self, art: &Art, w: &World, origin: Vec2, ahead: f32) {
         if !w.flying() {
             return;
         }
@@ -334,7 +371,29 @@ impl View {
         {
             let p = (t.pos + t.vel * ahead - origin).round();
             let r = (plane_radius(&w.defs, t.kind) + 6.0 + (1.0 - full) * 22.0).round();
-            let c = if full >= 1.0 { pal::RED } else { pal::YELLOW };
+            let c = hud::lock_colour(full);
+            if p.x < 0.0 || p.y < 0.0 || p.x > W || p.y > H {
+                // Out of sight: point at it from the edge of the screen.
+                let me = w.jet.pos + w.jet.vel * ahead - origin;
+                let way = p - me;
+                let room = |from: f32, d: f32, low: f32, high: f32| match d {
+                    d if d > 0.0 => (high - from).max(0.0) / d,
+                    d if d < 0.0 => (low - from).min(0.0) / d,
+                    _ => f32::INFINITY,
+                };
+                let share = room(me.x, way.x, 20.0, W - 20.0).min(room(me.y, way.y, 52.0, H - 60.0));
+                let mut tip = me + way * share.clamp(0.0, 1.0);
+                let radar = hud::RADAR - hud::RADAR_R - 20.0;
+                if tip.x > radar.x && tip.y > radar.y {
+                    tip.x = radar.x;
+                }
+                let (tip, dir) = (tip.round(), way.normalize());
+                let (back, side) = (tip - dir * 11.0, dir.perp() * 6.0);
+                draw_triangle(tip, back + side, back - side, c);
+                let text = tip - dir * 24.0;
+                art.centred(&format!("{:.0}", way.length()), text.x, text.y - 4.0, c, 1.0);
+                return;
+            }
             for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                 let (x, y) = (p.x + sx * r, p.y + sy * r);
                 draw_line(x, y, x - sx * 6.0, y, 2.0, c);

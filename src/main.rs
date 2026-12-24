@@ -294,12 +294,13 @@ impl App {
             ("Cannon (hold)", "Space", "Right bumper"),
             ("Missile", "J", "X"),
             ("Bomb", "K", "B"),
+            ("Switch jet (landed)", "Q", "Y"),
             ("Large map", "Tab", "View"),
             ("Pause", "Esc", "Start"),
             ("Fullscreen", "F11", ""),
         ];
         for (i, (what, key, pad)) in rows.into_iter().enumerate() {
-            let y = 92.0 + i as f32 * 17.0;
+            let y = 90.0 + i as f32 * 16.0;
             art.text(what, 116.0, y, pal::SILVER, 1.0);
             art.text(key, 262.0, y, if i == 0 { pal::STEEL } else { pal::WHITE }, 1.0);
             art.text(pad, 400.0, y, if i == 0 { pal::STEEL } else { pal::WHITE }, 1.0);

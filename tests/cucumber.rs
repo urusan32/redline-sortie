@@ -15,6 +15,8 @@ struct Game {
     w: World,
     seen: Vec<Event>,
     fell_at: Vec2,
+    /// Whether any aircraft has been outside the wall.
+    strayed: bool,
 }
 
 impl std::fmt::Debug for Game {
@@ -26,7 +28,7 @@ impl std::fmt::Debug for Game {
 impl Game {
     fn new() -> Self {
         let w = World::new(Arc::new(Defs::load()), Arc::new(Level::load()), JetKind::Kestrel, 1);
-        Self { w, seen: vec![], fell_at: Vec2::ZERO }
+        Self { w, seen: vec![], fell_at: Vec2::ZERO, strayed: false }
     }
 
     fn board(&mut self, name: &str) {
@@ -50,6 +52,9 @@ impl Game {
         for _ in 0..(seconds / DT).round() as usize {
             self.w.step(input);
             self.seen.extend(self.w.events.iter().copied());
+            let (low, high) = (Vec2::splat(EDGE), self.w.level.size() - EDGE);
+            let inside = |p: Vec2| p.cmpge(low).all() && p.cmple(high).all();
+            self.strayed |= !inside(self.w.jet.pos) || !self.w.planes.iter().all(|p| inside(p.pos));
             if let Some(Event::PlayerDown { pos, .. }) =
                 self.w.events.iter().find(|e| matches!(e, Event::PlayerDown { .. }))
             {
@@ -145,7 +150,173 @@ fn dart_away(g: &mut Game, gap: f32) {
     g.dart_at(at);
 }
 
-#[when(regex = r"^the world steps for ([\d.]+) seconds at (.+)$")]
+/// Just short of an edge, and the heading that flies into it.
+fn at_edge(g: &Game, side: &str) -> (Vec2, f32) {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let size = g.w.level.size();
+    match side {
+        "north" => (vec2(1200.0, 90.0), -FRAC_PI_2),
+        "south" => (vec2(1200.0, size.y - 90.0), FRAC_PI_2),
+        "east" => (vec2(size.x - 90.0, 1300.0), 0.0),
+        _ => (vec2(90.0, 1300.0), PI),
+    }
+}
+
+#[given(regex = r"^a Kestrel flying straight at the (\w+) edge$")]
+fn jet_at_edge(g: &mut Game, side: String) {
+    g.airborne("Kestrel");
+    let (pos, heading) = at_edge(g, &side);
+    let speed = g.w.def().cruise;
+    let j = &mut g.w.jet;
+    (j.pos, j.heading, j.vel) = (pos, heading, heading_vec(heading) * speed);
+}
+
+#[given("a Dart flying straight at the north edge")]
+fn dart_at_edge(g: &mut Game) {
+    g.airborne("Kestrel");
+    let (pos, heading) = at_edge(g, "north");
+    g.dart_at(pos);
+    let p = &mut g.w.planes[0];
+    (p.pos, p.heading) = (pos, heading);
+    // Breaking off, with the player behind it.
+    g.w.jet.pos = pos + vec2(0.0, 400.0);
+    p.ai = Ai::Break { time: 5.0, dir: 0.0 };
+}
+
+#[given("a Kestrel in flight with a Dart on top of it")]
+fn dart_on_top(g: &mut Game) {
+    g.airborne("Kestrel");
+    let at = g.w.jet.pos;
+    g.dart_at(at);
+    g.w.planes[0].pos = g.w.jet.pos;
+}
+
+#[given("a Kestrel in flight with a Dart head on")]
+fn dart_head_on(g: &mut Game) {
+    g.airborne("Kestrel");
+    let at = g.w.jet.pos + vec2(400.0, 0.0);
+    g.dart_at(at);
+    g.w.planes[0].heading = std::f32::consts::PI;
+}
+
+#[given("a Kestrel landed on a home pad")]
+fn landed_full(g: &mut Game) {
+    g.board("Kestrel");
+}
+
+#[given("a Kestrel landed on a home pad with half of everything")]
+fn landed_half(g: &mut Game) {
+    g.board("Kestrel");
+    let d = g.w.def().clone();
+    let j = &mut g.w.jet;
+    (j.hull, j.fuel) = (d.hull / 2.0, d.fuel / 2.0);
+    (j.rounds, j.missiles, j.bombs) = (d.rounds / 2, d.missiles / 2, d.bombs / 2);
+}
+
+#[given("a player who stays on the pad")]
+fn parked(g: &mut Game) {
+    g.board("Kestrel");
+    g.w.launched = true;
+    // Only the timetable matters here, so the pads cannot be lost.
+    g.w.pads.iter_mut().for_each(|p| p.hull = f32::INFINITY);
+}
+
+#[given("one launch bay is destroyed")]
+fn one_bay(g: &mut Game) {
+    let at = g.sites(|s| s.kind == Kind::Bay)[0];
+    g.hit(at, 4);
+    assert_eq!(g.w.alive_count(Kind::Bay), 1);
+}
+
+#[when(regex = r"^(\d+) seconds pass in the mission$")]
+fn mission_time(g: &mut Game, seconds: f32) {
+    g.step(seconds, Input::default());
+}
+
+#[then(regex = r"^(\d+) Mules? ha(?:s|ve) been launched$")]
+fn mules(g: &mut Game, n: usize) {
+    assert_eq!(g.seen.iter().filter(|e| matches!(e, Event::MuleLaunched { .. })).count(), n);
+}
+
+#[when("the player switches jets")]
+fn switch(g: &mut Game) {
+    // Held for a while: one press is one change.
+    g.step(0.1, Input { swap: true, ..Default::default() });
+    g.step(DT, Input::default());
+}
+
+#[when(regex = r"^the player turns hard for (\d+) seconds$")]
+fn turn_hard(g: &mut Game, seconds: f32) {
+    g.step(seconds, Input { turn: 1.0, throttle: 1.0, ..Default::default() });
+}
+
+#[then(regex = r"^the jet is inside the wall and flying away from the (\w+) edge$")]
+fn bounced(g: &mut Game, side: String) {
+    let (_, heading) = at_edge(g, &side);
+    assert!(!g.strayed, "{g:?}");
+    assert!(g.w.jet.vel.dot(heading_vec(heading)) < -200.0, "{g:?}");
+    assert!(angle_diff(g.w.jet.heading, heading).abs() > 3.0, "{g:?}");
+}
+
+#[then("no damage was done")]
+fn unhurt(g: &mut Game) {
+    assert_eq!(g.w.jet.hull, g.w.def().hull);
+}
+
+#[then("the Dart has bounced")]
+fn dart_bounced(g: &mut Game) {
+    assert!(g.seen.iter().any(|e| matches!(e, Event::Bounced { player: false, .. })));
+}
+
+#[then(regex = r"^the (?:jet|Dart) never left the map$")]
+fn stayed(g: &mut Game) {
+    assert!(!g.strayed, "{g:?}");
+}
+
+#[then("neither aircraft is damaged")]
+fn no_ram(g: &mut Game) {
+    assert_eq!(g.w.jet.hull, g.w.def().hull);
+    assert_eq!(g.w.planes[0].hull, g.w.defs.enemies.dart.hull);
+}
+
+#[then("the Dart has hit the player with gunfire")]
+fn strafed(g: &mut Game) {
+    assert!(g.w.jet.hull < g.w.def().hull);
+}
+
+#[then("the Dart is behind the player")]
+fn dart_behind(g: &mut Game) {
+    let to = g.w.planes[0].pos - g.w.jet.pos;
+    assert!(to.dot(heading_vec(g.w.jet.heading)) < 0.0, "{to}");
+}
+
+#[then(regex = r"^the player is in a fully supplied (Kestrel|Bulwark)$")]
+fn full_jet(g: &mut Game, name: String) {
+    assert_eq!(g.w.def().name, name);
+    is_full(g);
+}
+
+#[then("the player is in a Bulwark with about half of everything")]
+fn half_jet(g: &mut Game) {
+    let (j, d) = (&g.w.jet, g.w.def());
+    assert_eq!(d.name, "Bulwark");
+    // A tick or two of resupply has gone by.
+    let shares = [
+        j.hull / d.hull,
+        j.fuel / d.fuel,
+        j.rounds as f32 / d.rounds as f32,
+        j.missiles as f32 / d.missiles as f32,
+        j.bombs as f32 / d.bombs as f32,
+    ];
+    assert!(shares.iter().all(|s| (0.45..0.55).contains(s)), "{shares:?}");
+}
+
+#[then("the player is still in the Kestrel")]
+fn same_jet(g: &mut Game) {
+    assert_eq!(g.w.kind, JetKind::Kestrel);
+}
+
+#[when(regex = r"^the world steps for ([\d.]+) seconds? at (.+)$")]
 fn steps(g: &mut Game, seconds: f32, setting: String) {
     g.step(seconds, controls(&setting));
 }

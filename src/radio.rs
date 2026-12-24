@@ -1,6 +1,6 @@
 //! Decides who speaks when. Reads world events, never changes the world.
 
-use crate::data::{Line, Script, Voice};
+use crate::data::{JetKind, Line, Script, Voice};
 use crate::world::{Cause, Convoy, Event, JetState, Kind, PadState, Rng, World};
 use std::collections::{HashSet, VecDeque};
 
@@ -151,6 +151,12 @@ impl Radio {
             Event::Resupplied => {
                 self.once("b3_04");
             }
+            Event::JetSwapped { from, to } => {
+                // Jo's jet select lines. She has already given the one for `from`.
+                let line = |k| if k == JetKind::Kestrel { "brief_07a" } else { "brief_07b" };
+                self.said.insert(line(from));
+                self.once(line(to));
+            }
             Event::RiverCrossed => {
                 self.once("b2_01");
             }
@@ -251,7 +257,6 @@ impl Radio {
             (_, Cause::Fuel) => "die_02",
             (_, Cause::Flak) => "die_03",
             (_, Cause::Gunfire) => "die_04",
-            (_, Cause::Collision) => "die_05",
         };
         // Whatever she cut across gets told again afterwards.
         if let Some(cut) = self.current.take()

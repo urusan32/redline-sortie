@@ -13,7 +13,7 @@ hull = 100
 fuel = 150
 rounds = 600
 missiles = 6
-bombs = 4
+bombs = 6
 
 [bulwark]
 name = "Bulwark"
@@ -31,15 +31,15 @@ bombs = 10
 
 [flight]
 min_throttle = 0.4        # slowest speed, as a fraction of cruise
-throttle_rate = 0.9       # full throttle travel per second of holding the key
-turn_response = 9.0       # how fast the turn builds up (higher = snappier)
-grip = 3.4                # how fast the flight path follows the nose
-accel = 2.2               # how fast speed follows the throttle
-burner_accel = 3.5
+throttle_rate = 2.0       # full throttle travel per second of holding the key
+turn_response = 22.0      # how fast the turn builds up (higher = snappier)
+grip = 14.0               # how fast the flight path follows the nose (lower = floatier)
+accel = 4.5               # how fast speed follows the throttle
+burner_accel = 6.0
 drain_slow = 0.5          # fuel per second at minimum throttle...
 drain_cruise = 1.0        # ...at cruise...
 drain_max = 1.5           # ...at full throttle...
 drain_burner = 3.0        # ...and on afterburner
 radius = 9.0
 spawn_shield = 2.0        # seconds of invulnerability after a respawn
-ram_damage = 40.0
+radar_range = 1000        # units from the centre of the radar to its rim
