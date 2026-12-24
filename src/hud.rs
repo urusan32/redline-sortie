@@ -112,7 +112,8 @@ fn draw_radar(w: &World, time: f32) {
         match s.kind {
             Kind::Bay => dot(s.pos, pulse, pal::ORCHID, true),
             Kind::Mast => dot(s.pos, 2.0, pal::ORCHID, true),
-            _ => dot(s.pos, 1.5, pal::RED, false),
+            k if k.anti_air() => dot(s.pos, 1.5, pal::RED, false),
+            _ => dot(s.pos, 1.0, pal::GREY, false),
         }
     }
     for v in &w.vehicles {
@@ -128,6 +129,9 @@ fn draw_radar(w: &World, time: f32) {
     {
         let q = (c + place(p.pos).clamp_length_max(RADAR_R - 2.0)).round();
         draw_rectangle_lines(q.x - 4.0, q.y - 4.0, 8.0, 8.0, 2.0, lock_colour(full));
+    }
+    if (time * 8.0) as i32 % 2 == 0 {
+        w.seekers.iter().for_each(|s| dot(s.pos, 1.5, pal::WHITE, true));
     }
     let n = heading_vec(w.jet.heading);
     draw_line(c.x - n.x * 2.0, c.y - n.y * 2.0, c.x + n.x * 5.0, c.y + n.y * 5.0, 2.0, pal::WHITE);

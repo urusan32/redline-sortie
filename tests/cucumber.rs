@@ -4,7 +4,7 @@ use cucumber::{World as _, given, then, when};
 use glam::{Vec2, vec2};
 use redline_sortie::{
     data::{Defs, JetKind},
-    level::Level,
+    level::{Level, Surface},
     world::*,
 };
 use std::sync::Arc;
@@ -17,6 +17,8 @@ struct Game {
     fell_at: Vec2,
     /// Whether any aircraft has been outside the wall.
     strayed: bool,
+    /// Where the last bomb of a scenario fell.
+    bombed: Vec2,
 }
 
 impl std::fmt::Debug for Game {
@@ -28,7 +30,7 @@ impl std::fmt::Debug for Game {
 impl Game {
     fn new() -> Self {
         let w = World::new(Arc::new(Defs::load()), Arc::new(Level::load()), JetKind::Kestrel, 1);
-        Self { w, seen: vec![], fell_at: Vec2::ZERO, strayed: false }
+        Self { w, seen: vec![], fell_at: Vec2::ZERO, strayed: false, bombed: Vec2::ZERO }
     }
 
     fn board(&mut self, name: &str) {
@@ -165,6 +167,8 @@ fn at_edge(g: &Game, side: &str) -> (Vec2, f32) {
 #[given(regex = r"^a Kestrel flying straight at the (\w+) edge$")]
 fn jet_at_edge(g: &mut Game, side: String) {
     g.airborne("Kestrel");
+    // The wall is under test, not the defences near it.
+    g.w.sites.retain(|s| !s.kind.anti_air());
     let (pos, heading) = at_edge(g, &side);
     let speed = g.w.def().cruise;
     let j = &mut g.w.jet;
@@ -221,11 +225,12 @@ fn parked(g: &mut Game) {
     g.w.pads.iter_mut().for_each(|p| p.hull = f32::INFINITY);
 }
 
-#[given("one launch bay is destroyed")]
-fn one_bay(g: &mut Game) {
-    let at = g.sites(|s| s.kind == Kind::Bay)[0];
-    g.hit(at, 4);
-    assert_eq!(g.w.alive_count(Kind::Bay), 1);
+#[given("half the launch bays are destroyed")]
+fn half_the_bays(g: &mut Game) {
+    for at in g.sites(|s| s.kind == Kind::Bay).into_iter().take(4) {
+        g.hit(at, 1);
+    }
+    assert_eq!(g.w.alive_count(Kind::Bay), 4);
 }
 
 #[when(regex = r"^(\d+) seconds pass in the mission$")]
@@ -332,10 +337,136 @@ fn wait_landed(g: &mut Game, seconds: f32) {
     g.step(seconds, Input::default());
 }
 
-#[when("a bomb lands on a flak nest")]
-fn bomb_nest(g: &mut Game) {
-    let at = g.sites(|s| s.kind == Kind::Flak)[0];
+fn kind_of(site: &str) -> Kind {
+    match site {
+        "launch bay" => Kind::Bay,
+        "flak nest" => Kind::Flak,
+        "battery" => Kind::Battery,
+        "gun" => Kind::Gun,
+        "SAM site" => Kind::Sam,
+        "fuel tank" => Kind::Fuel,
+        "scrap heap" => Kind::Scrap,
+        "generator" => Kind::Generator,
+        "radar mast" => Kind::Mast,
+        other => panic!("no site called {other}"),
+    }
+}
+
+#[when(regex = r"^a bomb lands on a (.+)$")]
+fn bomb_site(g: &mut Game, site: String) {
+    let kind = kind_of(&site);
+    g.bombed = g.sites(|s| s.kind == kind)[0];
+    g.hit(g.bombed, 1);
+}
+
+#[then(regex = r"^that (.+) is (destroyed|standing)$")]
+fn site_is(g: &mut Game, site: String, how: String) {
+    let kind = kind_of(&site);
+    let s = g.w.sites.iter().find(|s| s.kind == kind && s.pos == g.bombed).unwrap();
+    assert_eq!(s.alive(), how == "standing");
+}
+
+#[when("a bomb lands on open ground")]
+fn bomb_field(g: &mut Game) {
+    g.hit(vec2(1200.0, 900.0), 1);
+}
+
+#[when("a bomb lands on the bridge")]
+fn bomb_bridge(g: &mut Game) {
+    let l = &g.w.level;
+    let i = (0..l.ground.len()).filter(|&i| l.surface(i) == Surface::Bridge).nth(2).expect("a bridge");
+    g.bombed = l.tile_centre(i);
+    g.hit(g.bombed, 1);
+}
+
+#[when("a bomb lands in the river")]
+fn bomb_river(g: &mut Game) {
+    let at = vec2(g.w.level.river_x(700.0), 700.0);
     g.hit(at, 1);
+}
+
+#[then(regex = r"^exactly (\d+) tiles? (?:is|are) wrecked$")]
+fn wrecked(g: &mut Game, n: usize) {
+    assert_eq!(g.w.wrecks.len(), n, "{:?}", g.w.wrecks);
+}
+
+#[then("the bridge has collapsed there")]
+fn collapsed(g: &mut Game) {
+    assert!(g.w.wrecks.values().all(|&w| w == Wreck::Collapsed));
+}
+
+#[when("a cannon burst destroys a fuel tank")]
+fn shoot_tank(g: &mut Game) {
+    let pos = g.sites(|s| s.kind == Kind::Fuel)[0];
+    g.bombed = pos;
+    let bullet = Bullet { pos, vel: Vec2::ZERO, life: 1.0, damage: 100.0, cause: None };
+    g.w.bullets.push(bullet);
+    g.step(DT, Input::default());
+}
+
+#[then("the tank beside it is destroyed too")]
+fn chain(g: &mut Game) {
+    let pair: Vec<_> = g.w.sites.iter().filter(|s| s.kind == Kind::Fuel && s.pos.distance(g.bombed) < 40.0).collect();
+    assert_eq!(pair.len(), 2);
+    assert!(pair.iter().all(|s| !s.alive()));
+}
+
+#[given("a Kestrel circling a SAM site")]
+fn near_sam(g: &mut Game) {
+    g.airborne("Kestrel");
+    let at = g.sites(|s| s.kind == Kind::Sam)[0];
+    // Only this one site matters.
+    g.w.sites.retain(|s| s.pos == at || s.primary());
+    g.w.jet.pos = at - vec2(300.0, 0.0);
+}
+
+#[then(regex = r"^(\d+) enemy missiles? ha(?:s|ve) been fired$")]
+fn sams(g: &mut Game, n: usize) {
+    assert_eq!(g.seen.iter().filter(|e| matches!(e, Event::SamFired { .. })).count(), n);
+}
+
+#[given("a Kestrel in flight with an enemy missile ahead")]
+fn seeker_ahead(g: &mut Game) {
+    g.airborne("Kestrel");
+    let pos = g.w.jet.pos + vec2(320.0, 0.0);
+    let heading = std::f32::consts::PI;
+    g.w.seekers.push(Missile { pos, vel: Vec2::ZERO, heading, life: 4.0, target: 0 });
+}
+
+#[when("the player holds the trigger for 1 second")]
+fn trigger(g: &mut Game) {
+    g.step(1.0, Input { fire: true, ..Default::default() });
+}
+
+#[then("the enemy missile is gone")]
+fn seeker_gone(g: &mut Game) {
+    assert!(g.w.seekers.is_empty());
+}
+
+#[then(regex = r"^the jet has (\d+) hull left$")]
+fn jet_hull(g: &mut Game, hull: f32) {
+    assert_eq!(g.w.jet.hull, hull);
+}
+
+#[given(regex = r"^a Kestrel in flight far from (\d+) Darts$")]
+fn many_darts(g: &mut Game, n: usize) {
+    g.airborne("Kestrel");
+    let at = g.w.jet.pos + vec2(1500.0, 0.0);
+    g.dart_at(at);
+    let first = g.w.planes[0].clone();
+    for i in 1..n {
+        let mut p = first.clone();
+        p.id = 1000 + i as u32;
+        p.pos.x += 60.0 * i as f32;
+        p.ai = Ai::Patrol;
+        g.w.planes.push(p);
+    }
+    g.step(DT, Input::default());
+}
+
+#[then(regex = r"^(\d+) Darts are hunting the player$")]
+fn hunting(g: &mut Game, n: usize) {
+    assert_eq!(g.w.planes.iter().filter(|p| p.ai != Ai::Patrol).count(), n);
 }
 
 #[when("every flak nest is destroyed")]
@@ -359,9 +490,10 @@ fn bomb_primaries(g: &mut Game) {
     }
 }
 
-#[when("a cannon round hits a launch bay")]
-fn shoot_bay(g: &mut Game) {
-    let pos = g.sites(|s| s.kind == Kind::Bay)[0];
+#[when(regex = r"^a cannon round hits a (.+)$")]
+fn shoot_site(g: &mut Game, site: String) {
+    let kind = kind_of(&site);
+    let pos = g.sites(|s| s.kind == kind)[0];
     let damage = g.w.defs.weapons.cannon.damage;
     g.w.bullets.push(Bullet { pos, vel: Vec2::ZERO, life: 1.0, damage, cause: None });
     g.step(DT, Input::default());
@@ -453,9 +585,11 @@ fn dart_dead(g: &mut Game) {
     assert!(g.seen.iter().any(|e| matches!(e, Event::Destroyed { kind: Kind::Dart, .. })));
 }
 
-#[then(regex = r"^the launch bay has (\d+) hull left$")]
-fn bay_hull(g: &mut Game, hull: f32) {
-    assert_eq!(g.w.sites.iter().find(|s| s.kind == Kind::Bay).unwrap().hull, hull);
+#[then(regex = r"^the (launch bay|flak nest) has ([\d.]+) hull left$")]
+fn site_hull(g: &mut Game, site: String, hull: f32) {
+    let kind = kind_of(&site);
+    let left = g.w.sites.iter().find(|s| s.kind == kind).unwrap().hull;
+    assert!((left - hull).abs() < 0.01, "{left}");
 }
 
 #[then("the Dart is hunting the player")]

@@ -4,7 +4,8 @@ score = 100
 radius = 9
 speed = 235
 turn_rate = 115
-sight = 400               # loses you past this once the radar mast is down
+sight = 400               # attacks anything this close
+hunters = 8               # with the mast up, this many also hunt you anywhere; the rest guard their bays
 gun_range = 260
 burst = 3
 burst_gap = 0.11
@@ -56,11 +57,54 @@ spread = 44               # degrees across the whole fan
 damage = 8
 bullet_speed = 230
 
+# Flak nests hold the bridge; a battery is the same gun anywhere else.
+
+[gun]                     # light anti-air: long streams, little damage a round
+hull = 40
+score = 120
+radius = 12
+range = 300
+reload = 2.0
+traverse = 130
+burst = 7
+burst_gap = 0.09
+damage = 3
+bullet_speed = 340
+
+[sam]                     # one homing missile at a time; turn inside it, or shoot it
+hull = 40
+score = 200
+radius = 14
+range = 460
+reload = 6.5
+traverse = 160
+speed = 330
+turn_rate = 95
+life = 4.2
+damage = 22
+
+# Buildings that only sit there. One bomb each.
+[fuel]                    # goes up like a bomb, and takes its neighbours along
+hull = 20
+score = 75
+radius = 14
+
+[scrap]
+hull = 40
+score = 50
+radius = 16
+
+[generator]
+hull = 40
+score = 75
+radius = 15
+
 [bay]
-hull = 200
+hull = 50                 # one bomb
 radius = 30
 dart_every = 12
+stagger = 15              # delay before each further pair of bays starts building
 
 [mast]
-hull = 120
+hull = 120                # hardened: two bombs, and it shows a hull bar
 radius = 18

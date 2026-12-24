@@ -165,6 +165,9 @@ impl Radio {
                     self.once("b2_02");
                 }
             }
+            Event::SamFired { .. } => {
+                self.once("aa_01");
+            }
             Event::OutOfBombs => self.react(&["ammo_a"], false),
             Event::MuleLaunched { id } => {
                 if self.once("b5_01") {
@@ -394,7 +397,7 @@ pub fn debrief(w: &World, convoy_called: bool) -> Vec<&'static str> {
     ids
 }
 
-/// The name shown on subtitles. Terra has not given hers yet.
+/// The name shown on subtitles. The Controller has not given hers yet.
 pub fn speaker(v: Voice) -> &'static str {
     match v {
         Voice::Elder => "ELDER",

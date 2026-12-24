@@ -63,6 +63,8 @@ pub struct Level {
     pub flak: Vec<Placement>,
     pub bays: Vec<Placement>,
     pub mast: Vec2,
+    /// Every other enemy site, by its type in the map.
+    pub sites: Vec<(String, Vec2)>,
     pub props: Vec<Placement>,
     pub buggies: Vec<BuggyPlacement>,
     pub routes: HashMap<String, Route>,
@@ -84,7 +86,50 @@ impl ResourceReader for Files {
     }
 }
 
+/// What a tile is made of, for how it takes a bomb.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Surface {
+    Soil,
+    Forest,
+    Rock,
+    Tarmac,
+    Water,
+    Bridge,
+}
+
+const BRIDGE: u32 = 122;
+
 impl Level {
+    /// The tile holding a point, if it is on the map.
+    pub fn tile_at(&self, p: Vec2) -> Option<usize> {
+        let (x, y) = ((p.x / self.tile).floor(), (p.y / self.tile).floor());
+        let on = x >= 0.0 && y >= 0.0 && x < self.width as f32 && y < self.height as f32;
+        on.then(|| y as usize * self.width + x as usize)
+    }
+
+    pub fn tile_centre(&self, i: usize) -> Vec2 {
+        (vec2((i % self.width) as f32, (i / self.width) as f32) + 0.5) * self.tile
+    }
+
+    /// Reads the tileset's layout: 16 tiles a row, in the order `gen_art.py`
+    /// gives. In a corner set, the low four bits say which corners are filled.
+    pub fn surface(&self, i: usize) -> Surface {
+        let filled = |id: u32| (id % 16).count_ones() >= 3;
+        match self.overlay[i] {
+            Some(BRIDGE) => return Surface::Bridge,
+            Some(id) if id / 16 == 5 && filled(id) => return Surface::Tarmac,
+            _ => {}
+        }
+        match self.ground[i] {
+            Some(id @ 0..=31) if filled(id) => Surface::Water,
+            Some(120 | 121) => Surface::Water,
+            Some(id @ 32..=47) if filled(id) => Surface::Forest,
+            Some(118 | 119) => Surface::Forest,
+            Some(16..=31 | 64..=79 | 115..=117) => Surface::Rock,
+            _ => Surface::Soil,
+        }
+    }
+
     /// Panics if the map is missing something the mission needs.
     pub fn load() -> Self {
         let map = Loader::with_reader(Files).load_tmx_map("varn.tmx").expect("varn.tmx should load");
@@ -116,6 +161,9 @@ impl Level {
                             "flak" => level.flak.push(at),
                             "bay" => level.bays.push(at),
                             "mast" => mast = Some(at.pos),
+                            "battery" | "gun" | "sam" | "fuel" | "scrap" | "generator" => {
+                                level.sites.push((o.user_type.clone(), at.pos));
+                            }
                             "prop" => level.props.push(at),
                             "buggy" => {
                                 let path = match o.properties.get("path") {

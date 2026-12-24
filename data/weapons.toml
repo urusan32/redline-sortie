@@ -1,6 +1,7 @@
 [cannon]
 damage = 4
-ground_factor = 0.5       # ground targets take half damage
+ground_factor = 0.5       # ground targets take half damage...
+primary_factor = 0.2      # ...and launch bays and the mast far less, so bomb them
 rate = 14.0               # rounds per second
 speed = 720
 life = 0.55

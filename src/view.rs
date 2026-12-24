@@ -4,8 +4,8 @@ use crate::art::{Art, H, W, fade, pal};
 use crate::hud;
 use macroquad::prelude::*;
 use redline_sortie::{
-    level::Level,
-    world::{Convoy, Event, JetState, Kind, PadState, World, heading_vec, plane_radius},
+    level::{Level, Surface},
+    world::{Convoy, Event, JetState, Kind, PadState, World, Wreck, heading_vec, plane_radius},
 };
 use std::f32::consts::TAU;
 
@@ -70,7 +70,11 @@ impl View {
         self.burst(pos, (9.0 * power) as usize, 170.0, 1.0, 0.45, Look::Spark);
     }
 
-    fn scorch(&mut self, pos: Vec2, size: f32) {
+    fn scorch(&mut self, w: &World, pos: Vec2, size: f32) {
+        let wet = |i| w.level.surface(i) == Surface::Water || w.wrecks.get(&i) == Some(&Wreck::Collapsed);
+        if w.level.tile_at(pos).is_none_or(wet) {
+            return;
+        }
         if self.scorches.len() > 400 {
             self.scorches.remove(0);
         }
@@ -90,45 +94,46 @@ impl View {
                 Event::MissileHit { pos } => self.explosion(pos, 0.8),
                 Event::BombHit { pos } => {
                     self.explosion(pos, 1.7);
-                    self.scorch(pos, 17.0);
                     if pos.distance(w.jet.pos) < 400.0 {
                         self.shake = self.shake.max(2.5);
                     }
                 }
+                Event::SamFired { pos } => self.burst(pos, 8, 50.0, 6.0, 0.7, Look::Smoke),
+                Event::SeekerBurst { pos } => self.explosion(pos, 0.7),
                 Event::FlakFired { pos } => self.burst(pos, 4, 60.0, 4.0, 0.4, Look::Smoke),
                 Event::Destroyed { kind, pos } => match kind {
-                    Kind::Bay | Kind::Mast => {
+                    Kind::Bay | Kind::Mast | Kind::Fuel => {
                         for i in 0..7 {
                             let off = vec2(self.rnd() - 0.5, self.rnd() - 0.5) * 60.0;
                             self.explosion(pos + off, 1.2 + (i % 3) as f32 * 0.4);
                         }
-                        self.scorch(pos, 42.0);
+                        self.scorch(w, pos, 42.0);
                         self.shake = self.shake.max(7.0);
                     }
-                    Kind::Flak => {
+                    Kind::Flak | Kind::Battery | Kind::Gun | Kind::Sam | Kind::Scrap | Kind::Generator => {
                         self.explosion(pos, 1.9);
-                        self.scorch(pos, 24.0);
+                        self.scorch(w, pos, 24.0);
                         self.shake = self.shake.max(3.5);
                     }
                     Kind::Mule => {
                         self.explosion(pos, 2.2);
-                        self.scorch(pos, 18.0);
+                        self.scorch(w, pos, 18.0);
                         self.shake = self.shake.max(3.0);
                     }
                     Kind::Buggy | Kind::Truck => {
                         self.explosion(pos, 1.3);
-                        self.scorch(pos, 13.0);
+                        self.scorch(w, pos, 13.0);
                     }
                     Kind::Dart => self.explosion(pos, 1.2),
                 },
                 Event::PlayerDown { pos, .. } => {
                     self.explosion(pos, 2.4);
-                    self.scorch(pos, 20.0);
+                    self.scorch(w, pos, 20.0);
                     self.shake = 8.0;
                 }
                 Event::PadLost { pad } => {
                     self.explosion(w.pads[pad].pos, 3.0);
-                    self.scorch(w.pads[pad].pos, 44.0);
+                    self.scorch(w, w.pads[pad].pos, 44.0);
                 }
                 Event::Respawned => self.lead = Vec2::ZERO,
                 Event::Bounced { pos, player } => {
@@ -163,7 +168,7 @@ impl View {
                     puffs.push((p.pos - heading_vec(p.heading) * plane_radius(&w.defs, p.kind), 4.0, 0.8));
                 }
             }
-            puffs.extend(w.missiles.iter().map(|m| (m.pos - heading_vec(m.heading) * 8.0, 2.5, 0.5)));
+            puffs.extend(w.missiles.iter().chain(&w.seekers).map(|m| (m.pos - heading_vec(m.heading) * 8.0, 2.5, 0.5)));
             for (pos, size, life) in puffs {
                 self.particles.push(Particle { pos, vel: Vec2::ZERO, age: 0.0, life, size, look: Look::Smoke });
             }
@@ -198,7 +203,7 @@ impl View {
             s.x > -r && s.y > -r && s.x < W + r && s.y < H + r
         };
 
-        draw_terrain(art, &w.level, origin);
+        draw_terrain(art, w, origin);
         self.draw_edge(size, origin);
         for s in &self.scorches {
             if seen(s.pos, s.size) {
@@ -241,6 +246,17 @@ impl View {
             let p = at(s.pos);
             match (s.kind, s.alive()) {
                 (Kind::Bay, true) => art.sprite("bay", p, 0.0, WHITE, 1.0),
+                (Kind::Gun, true) => {
+                    art.sprite("gun_base", p, 0.0, WHITE, 1.0);
+                    art.sprite("gun_top", p, s.aim, WHITE, 1.0);
+                }
+                (Kind::Sam, true) => {
+                    art.sprite("sam_base", p, 0.0, WHITE, 1.0);
+                    art.sprite("sam_top", p, s.aim, WHITE, 1.0);
+                }
+                (Kind::Fuel, true) => art.sprite("fuel", p, 0.0, WHITE, 1.0),
+                (Kind::Scrap, true) => art.sprite("scrap", p, 0.0, WHITE, 1.0),
+                (Kind::Generator, true) => art.sprite("generator", p, 0.0, WHITE, 1.0),
                 (Kind::Bay, _) => art.sprite("rubble_bay", p, 0.0, WHITE, 1.0),
                 (Kind::Mast, true) => {
                     art.sprite("mast", p, 0.0, WHITE, 1.0);
@@ -253,16 +269,15 @@ impl View {
                     art.sprite("flak_base", p, 0.0, WHITE, 1.0);
                     art.sprite("flak_gun", p, s.aim, WHITE, 1.0);
                 }
-                _ => art.sprite("rubble_flak", p, 0.0, WHITE, 1.0),
+                // Nothing to stand on: it went into the river with the bridge.
+                _ if w.level.tile_at(s.pos).is_some_and(|i| w.wrecks.get(&i) == Some(&Wreck::Collapsed)) => {}
+                (Kind::Flak | Kind::Battery, _) => art.sprite("rubble_flak", p, 0.0, WHITE, 1.0),
+                _ => art.sprite("rubble_small", p, 0.0, WHITE, 1.0),
             }
-            if s.alive() && s.hull < s.max_hull {
-                let wide = if s.kind == Kind::Bay { 48.0 } else { 28.0 };
-                bar(
-                    p + vec2(-wide / 2.0, if s.kind == Kind::Bay { 36.0 } else { 24.0 }),
-                    wide,
-                    s.hull / s.max_hull,
-                    pal::RED,
-                );
+            // Only what can outlast a bomb needs a hull bar.
+            if s.alive() && s.hull < s.max_hull && s.max_hull > w.defs.weapons.bomb.damage {
+                let (wide, below) = if s.kind == Kind::Bay { (48.0, 36.0) } else { (28.0, 24.0) };
+                bar(p + vec2(-wide / 2.0, below), wide, s.hull / s.max_hull, pal::RED);
             }
         }
         for v in &w.vehicles {
@@ -288,6 +303,9 @@ impl View {
         }
         for m in &w.missiles {
             art.sprite("missile", at(m.pos + m.vel * ahead), m.heading, WHITE, 1.0);
+        }
+        for m in &w.seekers {
+            art.sprite("seeker", at(m.pos + m.vel * ahead), m.heading, WHITE, 1.0);
         }
         for b in &w.bullets {
             let p = at(b.pos + b.vel * ahead);
@@ -435,16 +453,21 @@ pub fn bar(at: Vec2, width: f32, full: f32, c: Color) {
     draw_rectangle(at.x, at.y, (width * full.clamp(0.0, 1.0)).ceil(), 3.0, c);
 }
 
-fn draw_terrain(art: &Art, level: &Level, origin: Vec2) {
+fn draw_terrain(art: &Art, w: &World, origin: Vec2) {
+    let level = &w.level;
     let t = level.tile;
     let (x0, y0) = ((origin.x / t).floor() as i32, (origin.y / t).floor() as i32);
-    for layer in [&level.ground, &level.overlay] {
+    for (top, layer) in [(false, &level.ground), (true, &level.overlay)] {
         for y in y0..=y0 + (H / t) as i32 + 1 {
             for x in x0..=x0 + (W / t) as i32 + 1 {
                 if x < 0 || y < 0 || x >= level.width as i32 || y >= level.height as i32 {
                     continue;
                 }
-                let Some(id) = layer[y as usize * level.width + x as usize] else { continue };
+                let i = y as usize * level.width + x as usize;
+                let Some(id) = layer[i] else { continue };
+                if top && w.wrecks.get(&i) == Some(&Wreck::Collapsed) {
+                    continue;
+                }
                 let source = Rect::new((id % 16) as f32 * t, (id / 16) as f32 * t, t, t);
                 draw_texture_ex(
                     &art.terrain,
@@ -455,6 +478,20 @@ fn draw_terrain(art: &Art, level: &Level, origin: Vec2) {
                 );
             }
         }
+    }
+    for (&i, &wreck) in &w.wrecks {
+        let p = level.tile_centre(i) - origin;
+        if p.x < -t || p.y < -t || p.x > W + t || p.y > H + t {
+            continue;
+        }
+        let name = match (wreck, level.surface(i)) {
+            (Wreck::Collapsed, _) => "bridge_gone",
+            (_, Surface::Forest) => "crater_forest",
+            (_, Surface::Rock) => "crater_rock",
+            (_, Surface::Tarmac) => "crater_tarmac",
+            _ => "crater_soil",
+        };
+        art.sprite(name, p, 0.0, WHITE, 1.0);
     }
 }
 
@@ -507,6 +544,10 @@ pub fn draw_game_map(level: &Level, tex: &Texture2D, alpha: f32) {
 /// Live unit markers, over [`draw_game_map`].
 pub fn draw_map_units(art: &Art, w: &World, time: f32) {
     let l = &w.level;
+    for &i in w.wrecks.keys() {
+        let p = on_map(l, l.tile_centre(i));
+        draw_rectangle(p.x - 1.0, p.y - 1.0, 3.0, 3.0, pal::INK);
+    }
     let blink = (time * 3.0) as i32 % 2 == 0;
     let dot = |p: Vec2, r: f32, c: Color| {
         let p = on_map(l, p);
@@ -521,7 +562,17 @@ pub fn draw_map_units(art: &Art, w: &World, time: f32) {
         }
     }
     for s in w.sites.iter().filter(|s| s.alive()) {
-        let c = if s.primary() { if blink { pal::ORCHID } else { pal::VIOLET } } else { pal::RED };
+        let c = match s.kind {
+            Kind::Bay | Kind::Mast => {
+                if blink {
+                    pal::ORCHID
+                } else {
+                    pal::VIOLET
+                }
+            }
+            k if k.anti_air() => pal::RED,
+            _ => pal::GREY,
+        };
         dot(s.pos, if s.primary() { 4.0 } else { 2.0 }, c);
     }
     for v in &w.vehicles {
@@ -541,9 +592,9 @@ pub fn draw_map_units(art: &Art, w: &World, time: f32) {
         art.label(&s, MAP.x + 6.0, y, if done { pal::GREY } else { pal::WHITE }, 1.0);
         y += 11.0;
     };
-    for s in w.sites.iter().filter(|s| s.primary()) {
-        row(format!("{} {}", mark(!s.alive()), site_name(&s.name)), !s.alive());
-    }
+    let bays = w.alive_count(Kind::Bay);
+    row(format!("{} Launch bays: {bays} left", mark(bays == 0)), bays == 0);
+    row(format!("{} Radar mast", mark(!w.mast_up())), !w.mast_up());
     let nests = w.alive_count(Kind::Flak);
     row(format!("{} Flak line: {nests} left", mark(nests == 0)), nests == 0);
     match w.convoy {
@@ -551,15 +602,6 @@ pub fn draw_map_units(art: &Art, w: &World, time: f32) {
         Convoy::Rolling => row("[ ] Fuel convoy".into(), false),
         Convoy::Destroyed => row("[x] Fuel convoy".into(), true),
         Convoy::Escaped => row("[-] Fuel convoy escaped".into(), true),
-    }
-}
-
-pub fn site_name(id: &str) -> &'static str {
-    match id {
-        "bay_north" => "Launch bay North",
-        "bay_south" => "Launch bay South",
-        "radar_mast" => "Radar mast",
-        _ => "Target",
     }
 }
 

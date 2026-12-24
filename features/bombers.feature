@@ -15,8 +15,8 @@ Feature: Bomber waves
     When 70 seconds pass in the mission
     Then 4 Mules have been launched
 
-  Scenario: A wrecked bay halves the wave
+  Scenario: Wrecking half the bays halves the waves
     Given a player who stays on the pad
-    And one launch bay is destroyed
+    And half the launch bays are destroyed
     When 440 seconds pass in the mission
     Then 8 Mules have been launched

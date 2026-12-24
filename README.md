@@ -40,7 +40,7 @@ The first build takes a few minutes.
 
 ### How to win
 
-Destroy both launch bays and the radar mast on the east bank, then land.
+Destroy all eight launch bays and the radar mast on the east bank, then land.
 
 - **The jet never stops.** To land, slow to under 120 over a pad and stay over
   it for a second. You refuel, rearm and repair while parked, and can leave
@@ -55,12 +55,16 @@ Destroy both launch bays and the radar mast on the east bank, then land.
   does half damage to ground targets.
 - **Clear the three flak nests at the bridge** and a second pad opens closer to
   the front.
+- **One bomb destroys almost anything on the ground.** Only the radar mast needs
+  two. Fuel tanks blow up whatever stands next to them.
+- **The east bank shoots back.** Flak fires wide fans, guns fire long streams and
+  SAM sites launch homing missiles. Turn hard inside a missile or shoot it down.
 - **Bring down the radar mast** and enemy fighters lose you at a distance.
 - **Planes pass through each other**, so there is no ramming. Fighters fire a
   burst as they close, so do not sit in front of them.
 - **The edge of the map is a wall.** You and enemy planes bounce off it unharmed.
 - **Watch for bombers.** They come in growing waves, with time between them to
-  attack. Destroying a launch bay halves every wave after it. Lose every pad and your next crash ends the mission.
+  attack. Every launch bay you destroy thins the waves and the fighters. Lose every pad and your next crash ends the mission.
 
 ![Bombing the flak line at the bridge](docs/flak-line.png)
 
@@ -73,7 +77,7 @@ tree, it reads these files at startup, so restart to see an edit:
 | --- | --- |
 | Speeds, damage, hull, enemy behaviour | `data/jets.toml`, `weapons.toml`, `enemies.toml` |
 | Event timing, scoring, ranks | `data/level1.toml` |
-| Dialogue | `data/script.toml` |
+| Dialogue (the full script, with when each line plays) | `data/script.toml` |
 | The map | `assets/maps/varn.tmx`, in [Tiled](https://www.mapeditor.org/) |
 | Art and sound | Save a file of the same name over the one in `assets/` |
 

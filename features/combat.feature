@@ -25,8 +25,13 @@ Feature: Combat
 
   Scenario: Cannon rounds do half damage to ground targets
     Given a Kestrel in flight
+    When a cannon round hits a flak nest
+    Then the flak nest has 48 hull left
+
+  Scenario: Launch bays shrug off cannon rounds
+    Given a Kestrel in flight
     When a cannon round hits a launch bay
-    Then the launch bay has 198 hull left
+    Then the launch bay has 49.2 hull left
 
   Scenario: Darts lose track of the player without the radar mast
     Given a Kestrel in flight with a Dart 700 units away

@@ -51,11 +51,14 @@ macro_rules! sprites {
 sprites! {
     "kestrel", "bulwark", "dart", "mule", "buggy", "truck", "flak_base", "flak_gun", "bay", "mast",
     "mast_dish", "pad", "pad_forward", "pad_closed", "hangar", "rubble_bay", "rubble_mast",
-    "rubble_flak", "rubble_pad", "missile", "bomb",
+    "rubble_flak", "rubble_pad", "rubble_small", "missile", "bomb", "gun_base", "gun_top", "sam_base",
+    "sam_top", "seeker", "fuel", "scrap", "generator", "crater_soil", "crater_rock", "crater_tarmac",
+    "crater_forest", "bridge_gone",
 }
 
 /// Sprites that point somewhere, drawn nose up and turned in code.
-const TURNING: [&str; 8] = ["kestrel", "bulwark", "dart", "mule", "buggy", "truck", "flak_gun", "missile"];
+const TURNING: [&str; 11] =
+    ["kestrel", "bulwark", "dart", "mule", "buggy", "truck", "flak_gun", "missile", "gun_top", "sam_top", "seeker"];
 
 struct Sprite {
     tex: Texture2D,

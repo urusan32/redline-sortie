@@ -22,10 +22,13 @@ fn load() -> (Arc<Defs>, Arc<Level>) {
 
 /// `patience` is how long the pilot leaves the primary targets standing.
 fn fly(kind: JetKind, seed: u32, minutes: f32, patience: f32) -> Run {
+    fly_with(kind, seed, minutes, Autopilot::new(patience))
+}
+
+fn fly_with(kind: JetKind, seed: u32, minutes: f32, mut pilot: Autopilot) -> Run {
     let (defs, level) = load();
     let mut world = World::new(defs.clone(), level, kind, seed);
     let mut radio = Radio::new(defs.script.clone(), seed);
-    let mut pilot = Autopilot::new(patience);
     let (mut lines, mut inputs, mut last) = (vec![], vec![], None);
     for _ in 0..(minutes * 60.0 / DT) as usize {
         let input = pilot.fly(&world);
@@ -63,8 +66,14 @@ fn report(kind: JetKind, r: &Run) {
 }
 
 fn winnable(kind: JetKind, patience: f32) {
+    winnable_at(kind, patience, 0.0);
+}
+
+fn winnable_at(kind: JetKind, patience: f32, pace: f32) {
     let runs: Vec<Run> = std::thread::scope(|s| {
-        let jobs: Vec<_> = (1..=6).map(|seed| s.spawn(move || fly(kind, seed, 25.0, patience))).collect();
+        let jobs: Vec<_> = (1..=6)
+            .map(|seed| s.spawn(move || fly_with(kind, seed, 25.0, Autopilot::steady(patience, pace))))
+            .collect();
         jobs.into_iter().map(|j| j.join().unwrap()).collect()
     });
     runs.iter().for_each(|r| report(kind, r));
@@ -80,6 +89,17 @@ fn kestrel_can_win() {
 #[test]
 fn bulwark_can_win() {
     winnable(JetKind::Bulwark, 0.0);
+}
+
+/// The nearest thing here to a person playing: a target every 45 seconds.
+#[test]
+fn kestrel_can_win_steadily() {
+    winnable_at(JetKind::Kestrel, 90.0, 45.0);
+}
+
+#[test]
+fn bulwark_can_win_steadily() {
+    winnable_at(JetKind::Bulwark, 90.0, 45.0);
 }
 
 /// The late game, with bombers inbound and every bay at its full Dart cap.

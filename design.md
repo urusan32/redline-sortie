@@ -37,7 +37,8 @@ map has a bouncy wall for that reason.
 
 Launch, strike, run low, return. A sortie is meant to last 2 to 3 minutes, and
 the level is won by repeating it until every primary target is destroyed. Each
-launch bay or radar mast destroyed makes the next sortie easier.
+launch bay or radar mast destroyed makes the next sortie easier. No jet carries
+enough bombs to finish the job in one.
 
 Bomber waves set the rhythm on top of that: defend while one is inbound, attack
 in the lull after it.
@@ -94,13 +95,24 @@ quicker way to resupply.
 
 | Weapon | Hits | Behaviour | Damage |
 | --- | --- | --- | --- |
-| Twin cannon | Air and ground | Straight shots, small spread, 14 rounds/s | 4 a round, half against ground |
+| Twin cannon | Air and ground | Straight shots, small spread, 14 rounds/s | 4 a round; half against ground, a fifth against bays and the mast |
 | Seeker missile | Air only | Locks, then homes | 40 |
 | Gravity bomb | Ground only | Lands after 0.8 s; 48-unit blast radius | 60 |
 
 Each weapon has a job. Missiles cannot hit ground targets, and the cannon is weak
 against them, so bombs are the tool for structures. A cross on the ground shows
 where a bomb would land.
+
+**Bombs mark the ground**
+
+- One bomb destroys almost any site. The blast radius is for sites and vehicles;
+  the ground is only cratered on the one tile the bomb hits.
+- Craters suit the ground: soil, rock, broken tarmac or flattened forest. They
+  last all mission and show on the large map. Water keeps no mark.
+- Bridges are fragile. Every span inside the blast falls into the river, along
+  with anything standing on it.
+- Enemy bombs crater the ground too. Damage to the ground is only for show:
+  vehicles still drive over it.
 
 **Missile lock**
 
@@ -133,28 +145,48 @@ rather than weakening them.
 
 ## Enemies
 
-Six types: three that move and three fixed sites. Each has one clear job, so
-that the player learns to read threats by shape and colour.
+Each type has one clear job, so that the player learns to read threats by shape
+and colour. The west bank has only buggies and one flak nest; the east bank is
+full of defences.
 
 | Enemy | Hull | Behaviour | Best counter | Radar |
 | --- | --- | --- | --- | --- |
 | Dart fighter | 20 | Hunts the player | Missile or cannon | Yellow |
 | Mule bomber | 60 | Flies slowly to its nearest pad and bombs it | Two missiles, or cannon | Orange |
 | Scout buggy | 15 | Patrols roads, fires weak shots | Cannon | Red |
-| Flak nest | 50 | Fires a fan of shots within 260 units | One bomb | Red |
-| Launch bay | 200 | Builds Darts and Mules | Four bombs | Purple, pulsing |
-| Radar mast | 120 | Shows Darts where the player is | Two bombs | Purple |
+| Flak nest or battery | 50 | Fires a wide fan within 260 units; slow to turn | One bomb | Red |
+| Gun | 40 | Fires seven-round streams within 300 units | One bomb, or cannon | Red |
+| SAM site | 40 | Launches a homing missile within 460 units, every 6.5 s | One bomb, or cannon | Red |
+| Launch bay | 50 | Builds Darts and Mules | One bomb | Purple, pulsing |
+| Radar mast | 120 | Sends Darts after the player | Two bombs | Purple |
+
+**Buildings** do not fight. Fuel tanks (20 hull) stand in pairs and blow up like
+a bomb, taking their neighbours along. Scrap heaps and generators (40 hull) are
+there to be bombed. All show as grey dots.
+
+**Hardened sites.** Only things that outlast a bomb show a hull bar: the radar
+mast and the player's own pads. Keep that list short.
+
+**Enemy missiles** do 22 damage and fly for about 4 s. They are faster than
+either jet without its afterburner, but turn at half the Kestrel's rate, so a
+hard turn beats them. The cannon can shoot them down. A warning flashes and beeps
+faster as one closes in, and it blinks white on the radar.
 
 **Darts** fire three-round bursts from range and a four-round burst as they
 close, then fly straight past and come round again. Sitting in front of one
-should hurt. Without the radar mast, they lose the player beyond 400 units and
-return to patrol near their bay.
+should hurt.
 
-**Dart production.** Each bay builds one every 12 s, up to a limit that rises:
+While the radar mast stands, it sends the nearest eight Darts after the player
+anywhere on the map. The rest guard their bays and attack within 400 units.
+Without the mast, none of them hunt.
 
-| From | 1:00 | 2:00 | 3:30 | 6:00 |
-| --- | --- | --- | --- | --- |
-| Darts per bay | 1 | 2 | 3 | 4 |
+**Dart production.** Each bay builds one every 12 s, up to a limit that rises. The
+first two bays start at 1:00 and another two every 15 s, so with every bay
+standing there can be 8 Darts, then 16, then 24.
+
+| From | 1:00 | 3:30 | 9:00 |
+| --- | --- | --- | --- |
+| Darts per bay | 1 | 2 | 3 |
 
 **Mule waves.** Bombers come in waves so that the player is not always
 defending. The lull between waves matters as much as the wave.
@@ -164,15 +196,16 @@ defending. The lull between waves matters as much as the wave.
 | Mules | 1 | 3 | 4 | 5 | 6 |
 
 - A wave takes roughly 20 to 40 s to reach a pad.
-- Bays share each wave, so losing one of the two halves it, rounded up.
+- Waves shrink with the share of bays destroyed: half the bays, half the wave,
+  rounded up.
 - "BOMBERS INBOUND" and a count show while any are heading for a pad. A siren
   sounds when one is within 650 units of it.
 - The first wave is a single Mule, to introduce the threat.
 
 ## Level 1: Varn Valley
 
-**Premise.** A private military force has seized the Varn Valley and built an
-airfield to raid the towns downriver. You fly from the last friendly airbase in
+**Premise.** A private military force has seized the Varn Valley and built
+airfields to raid the towns downriver. You fly from the last friendly airbase in
 the valley. An old woman, the Elder, tells the story years later.
 
 **Map.** 128 × 96 tiles (4,096 × 3,072 units). Farmland and forest lie to the
@@ -180,12 +213,15 @@ west, rocky ridge to the east, and a river runs between them. The bridge is the
 obvious crossing and the most defended spot. The home airbase has two pads in the
 south-west.
 
+**The east bank** has five airfields with eight launch bays between them, the
+radar mast, 8 flak batteries, 12 guns, 5 SAM sites and about 40 buildings. Each
+airfield has its own defences, and the rest are scattered.
+
 ### Objectives
 
 | Objective | Type | Reward |
 | --- | --- | --- |
-| Destroy launch bay North | Primary | 2,000 points |
-| Destroy launch bay South | Primary | 2,000 points |
+| Destroy the 8 launch bays | Primary | 750 points each |
 | Destroy the radar mast | Primary | 1,500 points |
 | Clear the flak line (3 nests) | Secondary | Opens the forward pad a minute later |
 | Stop the fuel convoy (4 trucks, from 4:00) | Optional | 1,000 points; Darts take 50% longer to build |
@@ -203,20 +239,22 @@ Each beat introduces one idea.
 6. **Bombers or convoy (3:40 to about 5:15).** A wave of three launches just
    before the convoy appears, so the player has to choose or hurry.
 7. **The radar mast.** Without it, Darts lose track of the player.
-8. **The airfield.** Both bays, under pressure until each falls.
+8. **The airfields.** Five of them, in any order, through anti-air fire. Each bay
+   destroyed thins the sky.
 
 Beats 5, 7 and 8 have no set time; the player decides when to attack.
 
 ### Winning, losing and score
 
-- **Win:** destroy all three primary targets, then land on any pad. The remaining
+- **Win:** destroy every launch bay and the radar mast, then land on any pad. The remaining
   enemies retreat once the last target falls. If the last pad is gone by then,
   the mission is won without landing.
 - **Loss:** the jet goes down with no pad left.
-- **Kills:** Dart 100, Mule 250, buggy 50, truck 100, flak nest 150.
+- **Kills:** Dart 100, Mule 250, buggy 50, truck 100, flak nest 150, gun
+  120, SAM site 200, fuel tank 75, generator 75, scrap heap 50.
 - **Time bonus:** 5 points for every second under the par time of 12 minutes.
 - **Jet lost:** minus 500 each.
-- **Ranks:** S from 11,000, A from 9,500, B from 8,000, C from 6,500, otherwise D.
+- **Ranks:** S from 17,000, A from 14,500, B from 12,000, C from 9,000, otherwise D.
 
 ## Story and voices
 
@@ -236,7 +274,9 @@ play. The player character does not speak.
   orders. The radio hiss stops completely while she speaks.
 - Reactive lines keep at least 20 s apart, except for attacks on pads.
 
-All lines are in `data/script.toml`.
+The script is `data/script.toml`: every line, with a note on when it plays. There
+is no separate script document. The wider story is kept in a private story bible,
+which new dialogue must follow.
 
 ## Camera, art and HUD
 
@@ -247,11 +287,11 @@ All lines are in `data/script.toml`.
   32 × 32.
 - **Colour:** one shared palette. Enemies are warm; friendly sites are cool blue.
 - **HUD:** hull, fuel and speed at top left; ammo at top right; time, primary
-  targets and the bomber warning at top centre; a round radar with a 1,000-unit
+  targets and the warnings at top centre; a round radar with a 1,000-unit
   range at bottom right.
 - **On a pad:** a card shows the current jet and how to switch.
 - **Effects:** damaged planes trail smoke, scorch marks stay on the ground and
-  destroyed sites leave rubble, so the map shows the player's progress.
+  destroyed sites leave rubble and craters, so the map shows the player's progress.
 
 The current art is placeholder, made by the scripts in `tools/`. The plan is to
 generate sprites and tiles with Solstice 62M and clean them up by hand. Any other
@@ -304,10 +344,12 @@ Done: flight, combat, the tether, and Level 1 from briefing to debrief.
 
 **To tune next**
 
-- **Ranks are too generous.** More enemies mean more points: long autopilot
-  missions score 15,000 to 18,000. Retune once the enemy numbers settle.
-- **Rushing skips the level.** The autopilot can win in about 95 s, before the
-  first bombers. If people can too, tougher launch bays are the likely fix.
+- **Difficulty.** An autopilot taking one primary target every 45 s wins in about
+  8 minutes and loses 5 to 11 jets. It never dodges, so a person may do better.
+- **Rushing.** An autopilot that goes straight for the targets still wins in about
+  2.5 minutes, because few Darts are up that early.
+- **Long missions score high.** Kills keep adding points, so a slow, costly win
+  can still earn an S.
 
 **Planned, not built**
 
@@ -338,5 +380,11 @@ Rust with macroquad.
 | Map edge | Not specified | A wall that planes bounce off | Enemies could leave, the player could not |
 | Kestrel bombs | 4 | 6 | The Bulwark was far better |
 | Jet choice | Before the mission | Also on any open pad | To try both jets |
-| Dart production | Every 20 s, 3 per bay | Every 12 s, up to 4 per bay | Answers the stronger missiles |
+| Dart production | Every 20 s, 3 per bay | Every 12 s, up to 3 per bay, from four times the bays | Answers the stronger missiles; more fighters wanted |
+| Launch bays | 2, four bombs each | 8 in five airfields, one bomb each | More targets, each more fragile |
+| Dart hunting | All of them, while the mast stands | The nearest eight; the rest guard bays | With this many, all at once was a pile-on |
+| Anti-air | 3 flak nests at the bridge | Also batteries, guns and SAM sites across the east bank | Not difficult enough |
+| Other buildings | None | Fuel tanks, scrap heaps, generators | More to bomb |
+| Bombed ground | Scorch marks | Craters by tile; bridges collapse | Bombing should damage the ground |
+| Cannon against bays and the mast | Half damage | A fifth | Keeps bombs the right tool |
 | Mules | One per bay every 60 s, from 5:00 | Growing waves from 2:00 | Earlier, without constant defending |

@@ -1,9 +1,10 @@
 //! The simulation. Everything here is a pure function of the starting state
 //! and the stream of [`Input`]s, so a recorded stream is a replay.
 
-use crate::data::{Defs, JetDef, JetKind};
-use crate::level::{Level, Route};
+use crate::data::{BuildingDef, Defs, JetDef, JetKind};
+use crate::level::{Level, Route, Surface};
 use glam::{Vec2, vec2};
+use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
@@ -34,9 +35,32 @@ pub enum Kind {
     Mule,
     Buggy,
     Truck,
+    /// A flak nest at the bridge. Clearing these opens the forward pad.
     Flak,
+    /// The same gun as a nest, anywhere else.
+    Battery,
+    Gun,
+    Sam,
+    Fuel,
+    Scrap,
+    Generator,
     Bay,
     Mast,
+}
+
+impl Kind {
+    /// Ground sites that shoot at the player.
+    pub fn anti_air(self) -> bool {
+        matches!(self, Kind::Flak | Kind::Battery | Kind::Gun | Kind::Sam)
+    }
+}
+
+/// What a bomb did to a tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wreck {
+    Crater,
+    /// A span of the bridge that is now in the river.
+    Collapsed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +106,13 @@ pub enum Event {
         pos: Vec2,
     },
     LockAcquired,
+    SamFired {
+        pos: Vec2,
+    },
+    /// An enemy missile hit the player, was shot down or burnt out.
+    SeekerBurst {
+        pos: Vec2,
+    },
     EmptyClick,
     BombDropped,
     OutOfBombs,
@@ -221,6 +252,7 @@ pub struct Site {
     pub max_hull: f32,
     pub aim: f32,
     pub cd: f32,
+    burst: u32,
 }
 
 impl Site {
@@ -381,7 +413,11 @@ pub struct World {
     pub pads: Vec<Pad>,
     pub bullets: Vec<Bullet>,
     pub missiles: Vec<Missile>,
+    /// Enemy missiles, all after the player. `target` is unused.
+    pub seekers: Vec<Missile>,
     pub bombs: Vec<Bomb>,
+    /// Bombed tiles, by index into the level's layers.
+    pub wrecks: BTreeMap<usize, Wreck>,
     /// Plane being tracked, and how far the lock has built, 0 to 1.
     pub lock: Option<(u32, f32)>,
     pub convoy: Convoy,
@@ -404,18 +440,40 @@ impl World {
     pub fn new(defs: Arc<Defs>, level: Arc<Level>, kind: JetKind, seed: u32) -> Self {
         let e = &defs.enemies;
         let mut sites = Vec::new();
-        let mut site = |kind, p: &crate::level::Placement, hull| {
-            sites.push(Site { kind, name: p.name.clone(), pos: p.pos, hull, max_hull: hull, aim: PI, cd: 0.0 })
+        let mut site = |kind, p: &crate::level::Placement| {
+            let hull = site_stats(&defs, kind).0;
+            sites.push(Site {
+                kind,
+                name: p.name.clone(),
+                pos: p.pos,
+                hull,
+                max_hull: hull,
+                aim: PI,
+                cd: 0.0,
+                burst: 0,
+            })
         };
         for p in &level.bays {
-            site(Kind::Bay, p, e.bay.hull);
+            site(Kind::Bay, p);
         }
-        site(Kind::Mast, &crate::level::Placement { name: "radar_mast".into(), pos: level.mast }, e.mast.hull);
+        site(Kind::Mast, &crate::level::Placement { name: "radar_mast".into(), pos: level.mast });
         for p in &level.flak {
-            site(Kind::Flak, p, e.flak.hull);
+            site(Kind::Flak, p);
         }
-        for s in sites.iter_mut().filter(|s| s.kind == Kind::Bay) {
-            s.cd = defs.level.timing.first_darts;
+        for (name, pos) in &level.sites {
+            let kind = match name.as_str() {
+                "battery" => Kind::Battery,
+                "gun" => Kind::Gun,
+                "sam" => Kind::Sam,
+                "fuel" => Kind::Fuel,
+                "scrap" => Kind::Scrap,
+                "generator" => Kind::Generator,
+                other => panic!("no enemy site is called '{other}'"),
+            };
+            site(kind, &crate::level::Placement { name: name.clone(), pos: *pos });
+        }
+        for (i, s) in sites.iter_mut().filter(|s| s.kind == Kind::Bay).enumerate() {
+            s.cd = defs.level.timing.first_darts + (i / 2) as f32 * e.bay.stagger;
         }
         let pads: Vec<Pad> = level
             .pads
@@ -481,7 +539,9 @@ impl World {
             pads,
             bullets: vec![],
             missiles: vec![],
+            seekers: vec![],
             bombs: vec![],
+            wrecks: BTreeMap::new(),
             lock: None,
             convoy: Convoy::Pending,
             forward_timer: None,
@@ -565,7 +625,8 @@ impl World {
         self.step_spawns(&defs);
         self.step_planes(&defs);
         self.step_vehicles(&defs);
-        self.step_flak(&defs);
+        self.step_defences(&defs);
+        self.step_seekers(&defs);
         self.step_bullets(&defs);
         self.step_missiles(&defs);
         self.step_bombs(&defs);
@@ -1010,10 +1071,19 @@ impl World {
     fn step_planes(&mut self, defs: &Defs) {
         let mut planes = std::mem::take(&mut self.planes);
         let spots: Vec<(u32, Vec2)> = planes.iter().map(|p| (p.id, p.pos)).collect();
+        // The mast sends only the nearest few Darts across the map.
+        let mut gaps: Vec<f32> =
+            planes.iter().filter(|p| p.kind == Kind::Dart).map(|p| p.pos.distance(self.jet.pos)).collect();
+        gaps.sort_by(f32::total_cmp);
+        let reach = match gaps.get(defs.enemies.dart.hunters) {
+            _ if !self.mast_up() => 0.0,
+            Some(&gap) => gap,
+            None => f32::INFINITY,
+        };
         for p in &mut planes {
             match p.kind {
                 Kind::Mule => self.fly_mule(defs, p),
-                _ => self.fly_dart(defs, p, &spots),
+                _ => self.fly_dart(defs, p, &spots, reach),
             }
             p.pos += p.vel * DT;
             // The wall holds everything except planes going home for good.
@@ -1036,11 +1106,11 @@ impl World {
         self.planes = planes;
     }
 
-    fn fly_dart(&mut self, defs: &Defs, p: &mut Plane, spots: &[(u32, Vec2)]) {
+    fn fly_dart(&mut self, defs: &Defs, p: &mut Plane, spots: &[(u32, Vec2)], reach: f32) {
         let d = &defs.enemies.dart;
         let to = self.jet.pos - p.pos;
         let dist = to.length();
-        let sees = self.flying() && !self.primaries_down && (self.mast_up() || dist < d.sight);
+        let sees = self.flying() && !self.primaries_down && dist < reach.max(d.sight);
         p.gun_cd -= DT;
 
         if !sees {
@@ -1185,31 +1255,86 @@ impl World {
         self.vehicles = vehicles;
     }
 
-    fn step_flak(&mut self, defs: &Defs) {
-        let f = &defs.enemies.flak;
+    fn step_defences(&mut self, defs: &Defs) {
+        let e = &defs.enemies;
         for i in 0..self.sites.len() {
             let s = &mut self.sites[i];
-            if s.kind != Kind::Flak || !s.alive() {
+            // Range, traverse, shot speed and how far to lead, 0 to 1.
+            let (range, traverse, speed, lead) = match s.kind {
+                Kind::Flak | Kind::Battery => (e.flak.range, e.flak.traverse, e.flak.bullet_speed, 0.5),
+                Kind::Gun => (e.gun.range, e.gun.traverse, e.gun.bullet_speed, 0.8),
+                Kind::Sam => (e.sam.range, e.sam.traverse, e.sam.speed, 0.0),
+                _ => continue,
+            };
+            if !s.alive() {
                 continue;
             }
             s.cd -= DT;
             let to = self.jet.pos - s.pos;
-            if self.jet.state != JetState::Flying || self.primaries_down || to.length() > f.range {
+            if self.jet.state != JetState::Flying || self.primaries_down || to.length() > range {
+                s.burst = 0;
                 continue;
             }
-            let want = angle_of(to + self.jet.vel * (to.length() / f.bullet_speed) * 0.5);
-            s.aim = turn_towards(s.aim, want, f.traverse.to_radians() * DT);
-            if s.cd <= 0.0 && angle_diff(s.aim, want).abs() < 0.3 {
-                s.cd = f.reload;
-                let (pos, aim) = (s.pos, s.aim);
-                for k in 0..f.shots {
-                    let t = k as f32 / (f.shots - 1).max(1) as f32 - 0.5;
-                    let a = aim + t * f.spread.to_radians();
-                    self.enemy_shot(pos + heading_vec(a) * 14.0, a, f.bullet_speed, f.range, f.damage, Cause::Flak);
+            let want = angle_of(to + self.jet.vel * (to.length() / speed) * lead);
+            s.aim = turn_towards(s.aim, want, traverse.to_radians() * DT);
+            if s.cd > 0.0 || angle_diff(s.aim, want).abs() > 0.3 {
+                continue;
+            }
+            let (kind, pos, aim) = (s.kind, s.pos, s.aim);
+            match kind {
+                Kind::Gun => {
+                    if s.burst == 0 {
+                        s.burst = e.gun.burst;
+                    }
+                    s.burst -= 1;
+                    s.cd = if s.burst == 0 { e.gun.reload } else { e.gun.burst_gap };
+                    let a = aim + self.rng.signed() * 0.06;
+                    self.enemy_shot(pos + heading_vec(a) * 12.0, a, speed, range * 1.1, e.gun.damage, Cause::Gunfire);
+                    self.events.push(Event::EnemyFired { pos });
                 }
-                self.events.push(Event::FlakFired { pos });
+                Kind::Sam => {
+                    s.cd = e.sam.reload;
+                    let vel = heading_vec(aim) * speed;
+                    self.seekers.push(Missile { pos, vel, heading: aim, life: e.sam.life, target: 0 });
+                    self.events.push(Event::SamFired { pos });
+                }
+                _ => {
+                    let f = &e.flak;
+                    s.cd = f.reload;
+                    // The Elder's line for flak is about the bridge.
+                    let cause = if kind == Kind::Flak { Cause::Flak } else { Cause::Gunfire };
+                    for k in 0..f.shots {
+                        let t = k as f32 / (f.shots - 1).max(1) as f32 - 0.5;
+                        let a = aim + t * f.spread.to_radians();
+                        self.enemy_shot(pos + heading_vec(a) * 14.0, a, speed, range, f.damage, cause);
+                    }
+                    self.events.push(Event::FlakFired { pos });
+                }
             }
         }
+    }
+
+    fn step_seekers(&mut self, defs: &Defs) {
+        let d = &defs.enemies.sam;
+        let mut seekers = std::mem::take(&mut self.seekers);
+        seekers.retain_mut(|s| {
+            s.life -= DT;
+            if self.flying() {
+                let want = angle_of(self.jet.pos - s.pos);
+                s.heading = turn_towards(s.heading, want, d.turn_rate.to_radians() * DT);
+            }
+            s.vel = heading_vec(s.heading) * d.speed;
+            s.pos += s.vel * DT;
+            let hit = self.flying() && s.pos.distance(self.jet.pos) < defs.jets.flight.radius + 5.0;
+            if hit {
+                self.hurt_player(d.damage, Cause::Gunfire);
+            }
+            if hit || s.life <= 0.0 {
+                self.events.push(Event::SeekerBurst { pos: s.pos });
+            }
+            !hit && s.life > 0.0
+        });
+        self.seekers = seekers;
     }
 
     // --- things in the air ---------------------------------------------------
@@ -1238,29 +1363,24 @@ impl World {
     }
 
     fn bullet_hits(&mut self, defs: &Defs, b: &Bullet) -> bool {
-        let e = &defs.enemies;
-        let ground = b.damage * defs.weapons.cannon.ground_factor;
+        let gun = &defs.weapons.cannon;
+        if let Some(i) = self.seekers.iter().position(|s| s.pos.distance(b.pos) < 11.0) {
+            let pos = self.seekers.remove(i).pos;
+            self.events.push(Event::SeekerBurst { pos });
+            return true;
+        }
         let hit = if let Some(p) = self.planes.iter_mut().find(|p| p.pos.distance(b.pos) < plane_radius(defs, p.kind)) {
             p.hull -= b.damage;
             true
         } else if let Some(v) = self.vehicles.iter_mut().find(|v| v.pos.distance(b.pos) < vehicle_radius(defs, v.kind))
         {
-            v.hull -= ground;
+            v.hull -= b.damage * gun.ground_factor;
             true
-        } else if let Some(s) = self.sites.iter_mut().find(|s| {
-            s.alive()
-                && s.pos.distance(b.pos)
-                    < match s.kind {
-                        Kind::Bay => e.bay.radius,
-                        Kind::Mast => e.mast.radius,
-                        _ => e.flak.radius,
-                    }
-        }) {
-            s.hull -= ground;
-            let (kind, pos, dead) = (s.kind, s.pos, s.hull <= 0.0);
-            if dead {
-                self.site_destroyed(defs, kind, pos);
-            }
+        } else if let Some(i) =
+            self.sites.iter().position(|s| s.alive() && s.pos.distance(b.pos) < site_stats(defs, s.kind).1)
+        {
+            let factor = if self.sites[i].primary() { gun.primary_factor } else { gun.ground_factor };
+            self.hurt_site(defs, i, b.damage * factor);
             true
         } else {
             false
@@ -1269,6 +1389,33 @@ impl World {
             self.events.push(Event::Hit { pos: b.pos });
         }
         hit
+    }
+
+    fn hurt_site(&mut self, defs: &Defs, i: usize, damage: f32) {
+        self.sites[i].hull -= damage;
+        if !self.sites[i].alive() {
+            self.site_destroyed(defs, self.sites[i].kind, self.sites[i].pos);
+        }
+    }
+
+    /// A bomb ruins the one tile it lands on. Bridges are fragile: every span
+    /// in the blast goes.
+    fn wreck_ground(&mut self, blast: f32, pos: Vec2) {
+        let level = self.level.clone();
+        if let Some(i) = level.tile_at(pos)
+            && !matches!(level.surface(i), Surface::Water | Surface::Bridge)
+        {
+            self.wrecks.insert(i, Wreck::Crater);
+        }
+        let n = (blast / level.tile).ceil() as i32;
+        for (dx, dy) in (-n..=n).flat_map(|x| (-n..=n).map(move |y| (x, y))) {
+            if let Some(i) = level.tile_at(pos + vec2(dx as f32, dy as f32) * level.tile)
+                && level.surface(i) == Surface::Bridge
+                && level.tile_centre(i).distance(pos) < blast
+            {
+                self.wrecks.insert(i, Wreck::Collapsed);
+            }
+        }
     }
 
     fn step_missiles(&mut self, defs: &Defs) {
@@ -1302,6 +1449,7 @@ impl World {
                 return true;
             }
             self.events.push(Event::BombHit { pos: b.pos });
+            self.wreck_ground(w.blast, b.pos);
             if b.hostile {
                 self.bomb_pads(defs, b.pos);
             } else {
@@ -1311,22 +1459,17 @@ impl World {
                     }
                 }
                 for i in 0..self.sites.len() {
-                    let s = &mut self.sites[i];
-                    let r = match s.kind {
-                        Kind::Bay => defs.enemies.bay.radius,
-                        _ => 0.0,
-                    };
+                    let s = &self.sites[i];
+                    let r = if s.kind == Kind::Bay { defs.enemies.bay.radius } else { 0.0 };
                     if s.alive() && s.pos.distance(b.pos) < w.blast + r {
-                        s.hull -= w.damage;
-                        let (kind, pos, dead) = (s.kind, s.pos, s.hull <= 0.0);
-                        if dead {
-                            self.site_destroyed(defs, kind, pos);
-                        }
+                        self.hurt_site(defs, i, w.damage);
                     }
                 }
             }
             false
         });
+        // Fuel tanks hit in the loop have added their own blasts.
+        bombs.append(&mut self.bombs);
         self.bombs = bombs;
         self.sweep(defs);
     }
@@ -1375,9 +1518,12 @@ impl World {
         match kind {
             Kind::Bay => self.stats.objective_points += defs.level.score.bay,
             Kind::Mast => self.stats.objective_points += defs.level.score.mast,
-            _ => self.stats.kill_points += defs.enemies.flak.score,
+            _ => self.stats.kill_points += site_stats(defs, kind).2,
         }
         self.events.push(Event::Destroyed { kind, pos });
+        if kind == Kind::Fuel {
+            self.bombs.push(Bomb { pos, vel: Vec2::ZERO, timer: 0.15, hostile: false });
+        }
         if kind == Kind::Flak && self.alive_count(Kind::Flak) == 0 {
             self.forward_timer = Some(defs.level.timing.forward_pad_delay);
         }
@@ -1450,6 +1596,22 @@ impl World {
 
 pub fn plane_radius(defs: &Defs, kind: Kind) -> f32 {
     if kind == Kind::Mule { defs.enemies.mule.radius } else { defs.enemies.dart.radius }
+}
+
+/// Hull, radius and score of a fixed site. Primaries score as objectives.
+fn site_stats(defs: &Defs, kind: Kind) -> (f32, f32, i32) {
+    let e = &defs.enemies;
+    let plain = |b: &BuildingDef| (b.hull, b.radius, b.score);
+    match kind {
+        Kind::Bay => (e.bay.hull, e.bay.radius, 0),
+        Kind::Mast => (e.mast.hull, e.mast.radius, 0),
+        Kind::Gun => (e.gun.hull, e.gun.radius, e.gun.score),
+        Kind::Sam => (e.sam.hull, e.sam.radius, e.sam.score),
+        Kind::Fuel => plain(&e.fuel),
+        Kind::Scrap => plain(&e.scrap),
+        Kind::Generator => plain(&e.generator),
+        _ => (e.flak.hull, e.flak.radius, e.flak.score),
+    }
 }
 
 fn vehicle_radius(defs: &Defs, kind: Kind) -> f32 {

@@ -179,6 +179,96 @@ def flak_gun():
     return outline(mirror(im))
 
 
+@sprite
+def gun_base():
+    im, d = canvas(28)
+    poly(d, [(8, 2), (19, 2), (25, 8), (25, 19), (19, 25), (8, 25), (2, 19), (2, 8)], "crag")
+    poly(d, [(9, 5), (18, 5), (22, 9), (22, 18), (18, 22), (9, 22), (5, 18), (5, 9)], "wine")
+    for x, y in ((8, 4), (19, 4), (8, 23), (19, 23)):
+        rect(d, x - 1, y - 1, x, y, "orange")
+    return outline(im)
+
+
+@sprite
+def gun_top():
+    im, d = canvas(28)
+    rect(d, 9, 2, 10, 13, "slate")                                 # twin barrels
+    rect(d, 9, 2, 10, 3, "orange")
+    poly(d, [(13, 9), (8, 12), (8, 18), (13, 21)], "red")
+    rect(d, 8, 12, 8, 18, "blood")
+    rect(d, 12, 13, 13, 17, "yellow")
+    return outline(mirror(im))
+
+
+@sprite
+def sam_base():
+    im, d = canvas(36)
+    rect(d, 3, 3, 32, 32, "crag")
+    rect(d, 6, 6, 29, 29, "slate")
+    for x in range(3, 33, 6):                                      # hazard edge
+        rect(d, x, 3, x + 2, 4, "yellow")
+        rect(d, x, 31, x + 2, 32, "yellow")
+    d.ellipse((9, 9, 26, 26), fill=rgba("wine"))
+    return outline(im)
+
+
+@sprite
+def sam_top():
+    im, d = canvas(36)
+    rect(d, 9, 8, 17, 27, "blood")
+    rect(d, 9, 25, 17, 27, "plum")
+    for x in (10, 15):                                             # rockets on their rails
+        rect(d, x, 7, x + 2, 24, "sand")
+        rect(d, x, 4, x + 2, 8, "red")
+        rect(d, x + 1, 3, x + 1, 4, "red")
+    return outline(mirror(im))
+
+
+@sprite
+def seeker():
+    im, d = canvas(16)
+    rect(d, 6, 2, 7, 13, "sand")
+    rect(d, 6, 1, 7, 4, "red")
+    rect(d, 4, 10, 5, 13, "orange")
+    return outline(mirror(im))
+
+
+@sprite
+def fuel():
+    im, d = canvas(32)
+    d.ellipse((3, 3, 28, 28), fill=rgba("blood"))
+    d.ellipse((5, 4, 26, 25), fill=rgba("orange"))
+    d.ellipse((8, 6, 21, 19), fill=rgba("yellow"))
+    d.ellipse((13, 11, 18, 16), fill=rgba("blood"))
+    d.line([(4, 22), (27, 22)], fill=rgba("blood"))
+    return outline(im)
+
+
+@sprite
+def scrap():
+    im = rubble(40, 9, ["crag", "steel", "grey", "blood", "orange", "slate"], 17)
+    d = ImageDraw.Draw(im)
+    rect(d, 6, 24, 17, 32, "red")                                  # crusher
+    rect(d, 6, 24, 17, 25, "orange")
+    rect(d, 9, 27, 14, 30, "ink")
+    return outline(im)
+
+
+@sprite
+def generator():
+    im, d = canvas(36)
+    rect(d, 3, 7, 32, 28, "wine")
+    rect(d, 3, 7, 32, 9, "red")
+    for x in (6, 19):
+        d.ellipse((x, 11, x + 11, 22), fill=rgba("ink"))
+        d.ellipse((x + 2, 13, x + 9, 20), fill=rgba("steel"))
+        rect(d, x + 5, 13, x + 6, 20, "ink")
+        rect(d, x + 2, 16, x + 9, 17, "ink")
+    for x in range(6, 30, 5):
+        rect(d, x, 25, x + 2, 26, "yellow")
+    return outline(im)
+
+
 # --- sites -------------------------------------------------------------------
 
 @sprite
@@ -315,6 +405,79 @@ def rubble_flak():
 @sprite
 def rubble_pad():
     return rubble(96, 4, ["ink", "slate", "steel", "navy", "crag"], 42)
+
+
+@sprite
+def rubble_small():
+    return rubble(36, 6, ["ink", "crag", "blood", "steel", "wine"], 14)
+
+
+# --- ground damage: one tile each, laid over the terrain ---------------------
+
+def crater(seed, rim, bowl, floor, debris):
+    rng = random.Random(seed)
+    im, d = canvas(T)
+
+    def blob(r, c):
+        pts = []
+        for i in range(14):
+            a, q = i * math.tau / 14, r * rng.uniform(.82, 1.08)
+            pts.append((15.5 + q * math.cos(a), 15.5 + q * math.sin(a)))
+        poly(d, pts, c)
+
+    blob(15, rim)
+    blob(11.5, bowl)
+    blob(7.5, floor)
+    for _ in range(26):
+        a, q = rng.random() * math.tau, rng.uniform(9, 15)
+        x, y = 15.5 + q * math.cos(a), 15.5 + q * math.sin(a)
+        rect(d, x, y, x + rng.randint(0, 1), y, rng.choice(debris))
+    return im
+
+
+@sprite
+def crater_soil():
+    return crater(1, "soil", "loam", "ink", ["loam", "ink", "straw", "soil"])
+
+
+@sprite
+def crater_rock():
+    return crater(2, "crag", "loam", "ink", ["stone", "ink", "sand", "crag"])
+
+
+@sprite
+def crater_tarmac():
+    im = crater(3, "crag", "loam", "ink", ["steel", "ink", "grey", "stone"])
+    d = ImageDraw.Draw(im)
+    for pts in ([(5, 9), (1, 4), (0, 4)], [(26, 22), (30, 28), (31, 28)], [(24, 6), (29, 1)], [(7, 25), (2, 30)]):
+        d.line(pts, fill=rgba("ink"))
+    return im
+
+
+@sprite
+def crater_forest():
+    """The whole stand is flattened, so this one fills its tile."""
+    rng = random.Random(4)
+    im = speckle("loam", [("soil", 22, 3), ("ink", 16, 2), ("pine", 12, 2)], 4)
+    d = ImageDraw.Draw(im)
+    for _ in range(7):                                             # fallen trunks
+        x, y, a = rng.randrange(4, 28), rng.randrange(4, 28), rng.random() * math.tau
+        d.line([(x, y), (x + 7 * math.cos(a), y + 7 * math.sin(a))], fill=rgba("ink"), width=2)
+        d.point((x, y), fill=rgba("orange"))
+    d.ellipse((10, 10, 21, 21), fill=rgba("ink"))
+    return im
+
+
+@sprite
+def bridge_gone():
+    """What sticks out of the river where a span was."""
+    im, d = canvas(T)
+    for x, y, w, h in ((3, 6, 5, 3), (20, 4, 8, 3), (12, 13, 4, 6), (22, 19, 6, 4), (5, 23, 9, 3)):
+        rect(d, x - 1, y - 1, x + w + 1, y + h + 1, "foam")
+        rect(d, x, y, x + w, y + h, "steel")
+        rect(d, x, y + h, x + w, y + h, "crag")
+    rect(d, 13, 14, 14, 18, "ink")
+    return im
 
 
 # --- ordnance ----------------------------------------------------------------

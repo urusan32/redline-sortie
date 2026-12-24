@@ -9,17 +9,21 @@ the code.
 - **design.md is the design document.** It replaced the original on claude.ai,
   which is out of date. When a rule or number changes, update design.md too; its
   last section records what playtesting changed and why.
-- The user's playtesting notes outrank any document. Two rounds are in, and they
-  call the result "much better". Do not redesign ahead of their notes.
-- Suspected pacing problem: the autopilot wins in about 1.6 minutes, before
-  the first bombers (2:00) and the convoy (4:00). Par is 12 minutes. If players rush too, tougher bays are the likely fix.
-- Rank thresholds are now too generous: more enemies mean more points, so long
-  autopilot runs score 15,000 to 18,000 and an S needs 11,000. Retune them once
-  the enemy numbers settle.
+- The user's playtesting notes outrank any document. Three rounds are in. They
+  call the core loop "pretty fun" but wanted it harder. Do not redesign ahead of
+  their notes.
+- Balance report, three pilots: "can_win" rushes and wins in about 2.5 minutes;
+  "steadily" is the closest to a person, at about 8 minutes and 5 to 11 jets
+  lost; "from_behind" ignores the targets for 8 minutes and loses 13 to 23.
+- Rushing is still easy because few Darts are up early. Ranks were raised with
+  the third round, but long missions still score high from kills.
 - Collisions are brute force; entity counts are small enough.
-- The story bible, script and original design document are private claude.ai
-  artifacts. If memory has no links, ask the user. The bible has campaign
-  twists: keep spoilers out of design.md, the README and other public text.
+- **`data/script.toml` is the script**, with each line's trigger in a comment. The
+  user chose this over a separate document. The Level 1 script on claude.ai is
+  retired: do not copy from it or update it.
+- **The story bible still governs the story.** Read it before writing or changing
+  dialogue. It is a private claude.ai artifact; if memory has no link, ask the
+  user. It has campaign twists: keep them out of this repo, comments included.
 
 ## Rules that are easy to break
 
@@ -34,11 +38,22 @@ the code.
 - **Switching jets:** the new jet keeps the same share of hull, fuel and ammo.
   It must never become a quicker way to resupply.
 - **Mule waves:** keep a lull between waves. A wave is shared among the bays
-  still standing, so losing one of two halves it, rounded up. The first wave is
+  still standing: lose half the bays and it halves, rounded up. The first wave is
   a single Mule because Jo's line b5_01 describes one.
 - **Bomber warning:** "BOMBERS INBOUND" counts Mules still heading for a pad. The
   siren only sounds within `warn_range` of one.
 - **Balance:** if missiles feel too strong, add enemies; do not weaken missiles.
+- **One bomb per site** is a rule: keep new sites' hull under `bomb.damage` (60)
+  unless they are meant to be hardened. Hull bars appear only above that.
+- **`Kind::Flak` is only the three bridge nests**, which the forward pad, Jo's
+  lines and the Elder's die_03 depend on. The same gun elsewhere is
+  `Kind::Battery`. Use `Kind::anti_air` for anything that shoots.
+- **`hunters`** caps how many Darts chase across the map. Without it, a full map
+  of bays is unwinnable from behind.
+- **Ground damage** is `World::wrecks`, one entry per tile. `Level::surface` reads
+  the tileset's layout, so reordering tiles breaks it.
+- **Lines quote the rules**, such as the number of bays. When a rule changes,
+  search `script.toml` for lines it makes wrong.
 - The Elder's collision line, die_05, is unused but kept in `script.toml`.
 
 ## Commands
@@ -85,7 +100,8 @@ send keys through libXtst, and capture with ffmpeg's `x11grab`.
   `art.rs`; also to `TURNING` if it points somewhere (square, nose up).
 - **New sound:** add the WAV and a line in `effects!` in `audio.rs` (loudness in
   dB, maximum voices).
-- **New line:** add it to `script.toml` and trigger it from `hear` (events) or
+- **New line:** check it against the story bible, add it to `script.toml` with a
+  comment saying when it plays, and trigger it from `hear` (events) or
   `watch` (positions) in `radio.rs`.
 - **New enemy:** a `Kind`, a def in `data.rs` and `enemies.toml`, a `step_*` or
   `fly_*` in `world.rs`, then `view.rs`, the radar in `hud.rs`, and `sweep` for
@@ -94,9 +110,9 @@ send keys through libXtst, and capture with ffmpeg's `x11grab`.
 
 ## Traps
 
-- **`tools/gen_art.py` with no arguments and `tools/gen_audio.py` overwrite every
-  asset, including hand-made replacements.** Name the sprites you want
-  (`gen_art.py kestrel dart`), and check `git status` first.
+- **`tools/gen_art.py` and `tools/gen_audio.py` with no arguments overwrite every
+  asset, including hand-made replacements.** Name the ones you want
+  (`gen_art.py kestrel dart`, `gen_audio.py siren`), and check `git status` first.
 - `gen_map.py --force` discards edits made in Tiled.
 - Assets load through `game_file!`, which reads the source tree the binary was
   built from and falls back to the embedded copy. A missing file therefore fails
@@ -115,6 +131,7 @@ send keys through libXtst, and capture with ffmpeg's `x11grab`.
 
 ## Voice rules for new lines
 
+- Every Elder line must hold up under all of the story bible's endings.
 - The Elder never talks over combat. Jo and the Controller have the air.
 - Radio lines stay under about 15 words.
 - The Controller never says anything false, and suggests rather than orders.

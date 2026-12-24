@@ -82,6 +82,7 @@ impl Jets {
 pub struct Cannon {
     pub damage: f32,
     pub ground_factor: f32,
+    pub primary_factor: f32,
     pub rate: f32,
     pub speed: f32,
     pub life: f32,
@@ -124,6 +125,7 @@ pub struct DartDef {
     pub speed: f32,
     pub turn_rate: f32,
     pub sight: f32,
+    pub hunters: usize,
     pub gun_range: f32,
     pub burst: u32,
     pub burst_gap: f32,
@@ -185,10 +187,46 @@ pub struct FlakDef {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+pub struct GunDef {
+    pub hull: f32,
+    pub score: i32,
+    pub radius: f32,
+    pub range: f32,
+    pub reload: f32,
+    pub traverse: f32,
+    pub burst: u32,
+    pub burst_gap: f32,
+    pub damage: f32,
+    pub bullet_speed: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SamDef {
+    pub hull: f32,
+    pub score: i32,
+    pub radius: f32,
+    pub range: f32,
+    pub reload: f32,
+    pub traverse: f32,
+    pub speed: f32,
+    pub turn_rate: f32,
+    pub life: f32,
+    pub damage: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct BuildingDef {
+    pub hull: f32,
+    pub score: i32,
+    pub radius: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 pub struct BayDef {
     pub hull: f32,
     pub radius: f32,
     pub dart_every: f32,
+    pub stagger: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -204,6 +242,11 @@ pub struct Enemies {
     pub buggy: BuggyDef,
     pub truck: TruckDef,
     pub flak: FlakDef,
+    pub gun: GunDef,
+    pub sam: SamDef,
+    pub fuel: BuildingDef,
+    pub scrap: BuildingDef,
+    pub generator: BuildingDef,
     pub bay: BayDef,
     pub mast: MastDef,
 }

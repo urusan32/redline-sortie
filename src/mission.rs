@@ -27,6 +27,7 @@ pub struct Mission {
     latched: Input,
     fuel_beep: f32,
     siren: f32,
+    alert: f32,
     whine: bool,
     speaking: Option<&'static str>,
     down_at: Vec2,
@@ -48,6 +49,7 @@ impl Mission {
             latched: Input::default(),
             fuel_beep: 0.0,
             siren: 0.0,
+            alert: 0.0,
             whine: false,
             speaking: None,
             down_at: Vec2::ZERO,
@@ -100,6 +102,8 @@ impl Mission {
                 self.learned.missile = true;
                 audio.play("missile");
             }
+            Event::SamFired { pos } => audio.play_at("missile", pos, ear, 0.7),
+            Event::SeekerBurst { pos } => audio.play_at("explosion", pos, ear, 1.4),
             Event::LockAcquired => {
                 audio.play("lock_chirp");
                 audio.duck(0.3);
@@ -161,6 +165,17 @@ impl Mission {
             audio.play("low_fuel");
         }
 
+        // Quicker as an enemy missile closes in.
+        self.alert -= dt;
+        let closest = w.seekers.iter().map(|s| s.pos.distance(w.jet.pos)).min_by(f32::total_cmp);
+        if let Some(gap) = closest
+            && w.flying()
+            && self.alert <= 0.0
+        {
+            self.alert = 0.16 + (gap / 460.0).min(1.0) * 0.4;
+            audio.play("missile_alert");
+        }
+
         let inbound = w
             .planes
             .iter()
@@ -178,7 +193,7 @@ impl Mission {
         // The radio is clearer once the mast has stopped listening.
         let clear = if w.mast_up() { 1.0 } else { 0.45 };
         let hiss = if quiet || down { 0.0 } else { clear * if jo { 0.30 } else { 0.07 } };
-        // Terra's silence has to be total at once, not fade.
+        // The Controller's silence has to be total at once, not fade.
         audio.bed(Loop::Hiss, hiss, if quiet { 0.01 } else { 0.15 });
         audio.bed(Loop::Wind, if down { 0.6 } else { 0.0 }, 0.4);
 
@@ -188,7 +203,7 @@ impl Mission {
         audio.bed(Loop::Burner, if air && w.jet.burner { 0.45 } else { 0.0 }, 0.12);
 
         let fight = w.planes.iter().any(|p| p.kind == Kind::Dart && p.pos.distance(w.jet.pos) < 1000.0)
-            || w.sites.iter().any(|s| s.alive() && s.kind == Kind::Flak && s.pos.distance(w.jet.pos) < 420.0);
+            || w.sites.iter().any(|s| s.alive() && s.kind.anti_air() && s.pos.distance(w.jet.pos) < 420.0);
         let bomber = w.planes.iter().any(|p| p.kind == Kind::Mule && p.target_pad.is_some());
         let landed = matches!(w.jet.state, JetState::Landed { .. });
         let (calm, main, combat, alarm) = match () {
@@ -221,6 +236,9 @@ impl Mission {
             hud::subtitle(art, &p.line, &p.line.text, p.time, H - 8.0);
         } else if let Some(s) = hud::prompt(w, &self.learned, gamepad) {
             art.centred(&s, W / 2.0, H - 22.0, pal::YELLOW, 1.0);
+        }
+        if w.flying() && !w.seekers.is_empty() && (self.time * 8.0) as i32 % 2 == 0 {
+            art.centred("INCOMING MISSILE", W / 2.0, 52.0, pal::RED, 2.0);
         }
         if w.jet.shield > 0.0 && w.flying() && w.stats.jets_lost > 0 {
             art.centred("RELAUNCHED", W / 2.0, 40.0, pal::ICE, 1.0);

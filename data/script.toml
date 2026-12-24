@@ -1,99 +1,168 @@
-# Every spoken line in Level 1, keyed by the IDs in the script document.
-# Radio timing lives in src/radio.rs; words live only here.
+# The Level 1 script. This file is the source of truth for every spoken line.
+#
+# The comment above a line says when it plays. To reword a line, edit it here and
+# restart the game. Triggers are in src/radio.rs, so changing when a line plays,
+# or adding one, needs a change there too: keep the comment in step.
+#
+# Story lines play once a mission. One that waits over 12 seconds is dropped.
+# The voice rules are in design.md, under "Story and voices".
 
-# --- Briefing
+# --- Briefing, in order. The hand-drawn map appears from brief_03 and sharpens
+# into the game's own map at brief_05.
 brief_01 = { who = "elder", text = "You want to know how the world ended? It didn’t. But I was there when it tried." }
 brief_02 = { who = "elder", text = "Sit down. You’ve walked a long way, and slept a lot longer. I tell this slowly." }
 brief_03 = { who = "elder", text = "Day eleven. We had one valley, two jets, and a radio that only hissed. We didn’t know who’d won. We didn’t know if there was anybody left to win." }
-brief_04 = { who = "elder", text = "What we knew was that somebody had built an airfield across the river, and it was sending planes at the towns." }
-brief_05 = { who = "jo", text = "Redline, it’s Jo. Two launch bays and a radar mast, east bank. The bays build the planes. The mast tells them where you are." }
-brief_06 = { who = "jo", text = "Kill all three and the valley’s ours. Watch your fuel. I can fix nearly anything, but you have to bring it back to me." }
+brief_04 = { who = "elder", text = "What we knew was that somebody had built airfields across the river, and they were sending planes at the towns." }
+brief_05 = { who = "jo", text = "Redline, it’s Jo. Eight launch bays and a radar mast, east bank. The bays build the planes. The mast tells them where you are." }
+brief_06 = { who = "jo", text = "Kill the lot and the valley’s ours. Watch your fuel. I can fix nearly anything, but you have to bring it back to me." }
+# Choosing the Kestrel, or first switching to it on a pad
 brief_07a = { who = "jo", text = "Kestrel. Good. She turns on a coin. Don’t let anything hit her." }
+# Choosing the Bulwark, or first switching to it on a pad
 brief_07b = { who = "jo", text = "Bulwark. She flies like a barn and she’ll carry you home with half a wing." }
 
 # --- 1. Takeoff and free flight
+# First take-off
 b1_01 = { who = "jo", text = "You’re up. Get a feel for her. Nothing on this bank but buggies." }
+# First buggy nearby
 b1_02 = { who = "jo", text = "That’s one of theirs. No driver, before you ask. I checked a wreck." }
+# First buggy destroyed
 b1_03 = { who = "jo", text = "Guns work. Good. I loaded those myself." }
 
 # --- 2. First dogfight
+# First Dart crosses the river
 b2_01 = { who = "jo", text = "Two fast ones over the river. Get your nose on them and wait for the chirp." }
+# First plane downed by a missile
 b2_02 = { who = "jo", text = "Ha! One down. You’ve only got a few of those, so make them count." }
+# Second Dart destroyed
 b2_03 = { who = "jo", text = "They’ll build two more. They always do. That’s why we want the bays." }
 
 # --- 3. First low-fuel warning
+# Fuel first drops to 25%
 b3_01 = { who = "jo", text = "That tone’s your fuel. Follow the line on your radar. It points at me." }
+# Close to a pad but too fast, after b3_01 and under half fuel
 b3_02 = { who = "jo", text = "Slower. Slower. It’s a pad, not a target." }
+# First landing
 b3_03 = { who = "jo", text = "There you are. Hold still." }
+# First full resupply
 b3_04 = { who = "jo", text = "Full tank, full racks. Leave early if you have to. I won’t be offended." }
+# Second take-off
 b3_05 = { who = "jo", text = "We’ve a word for flying past the point you can get home. Redline sortie. You can refuse one." }
 
 # --- 4. The flak line
+# First sight of the bridge's flak nests
 b4_01 = { who = "jo", text = "Three flak nests on that bridge. Guns barely scratch them. Use the bombs." }
+# First nest destroyed
 b4_02 = { who = "jo", text = "One. Come round and do it again." }
+# All three nests destroyed
 b4_03 = { who = "jo", text = "Bridge is clear! I’m sending a truck over. Give me a minute and you’ll have a second pad." }
+# Forward pad opens
 b4_04 = { who = "jo", text = "Forward pad’s lit. It’s a tarp and a drum stencilled VARN, but it’s ours." }
 
-# --- The convoy call. `quiet` lines stop the radio hiss completely.
-cv_01 = { who = "controller", text = "Redline, there are four fuel trucks on the east patrol road. They have no drivers. Stopping them would slow the airfield down, if you have the fuel to spare.", quiet = true }
+# --- The convoy call, 3:50. The first four play as one scene, never cut short.
+# `quiet` lines stop the radio hiss completely.
+cv_01 = { who = "controller", text = "Redline, there are four fuel trucks on the east patrol road. They have no drivers. Stopping them would slow the airfields down, if you have the fuel to spare.", quiet = true }
 cv_02 = { who = "jo", text = "Who is this? Who’s on my frequency?", quiet = true }
 cv_03 = { who = "controller", text = "Someone with a view of the road.", quiet = true }
 cv_04 = { who = "jo", text = "Nobody on this field sounds like that. Redline, your call." }
+# Trucks sighted, once the call is over
 cv_05 = { who = "jo", text = "Four trucks. Damn. Right where she said." }
+# All four trucks destroyed
 cv_06 = { who = "jo", text = "That’ll hurt them. I’d still like to know who I’m thanking." }
+# A truck gets through
 cv_07 = { who = "jo", text = "They’re through. Never mind. We were doing this without help an hour ago." }
 
+# --- First enemy missile
+# First SAM launch
+aa_01 = { who = "jo", text = "Missile! Turn hard, it can’t corner like you. Or shoot it down!" }
+
 # --- 5. First Mule bomber
+# First Mule launches
 b5_01 = { who = "jo", text = "Big slow one, heading west. That’s a bomber. That’s for us." }
+# That Mule is halfway to its pad
 b5_02 = { who = "jo", text = "Redline, I can hear it from here." }
+# First Mule destroyed
 b5_03 = { who = "jo", text = "It’s down. All right. Everybody back to work." }
+# First bomb hits a pad
 b5_04 = { who = "jo", text = "We’re hit! Pad’s still standing. Don’t let another one through." }
 
 # --- 6. The radar mast
+# First sight of the mast
 b6_01 = { who = "jo", text = "There’s the mast. While it’s up, every plane they’ve got knows where you are." }
+# Mast destroyed, with bays still standing
 b6_02 = { who = "jo", text = "It’s down! Look at them. They’ve lost you." }
+# Ten seconds later
 b6_03 = { who = "jo", text = "Funny. The radio’s clearer. I think that thing was listening to us." }
 
-# --- 7. The airfield
-b7_01 = { who = "jo", text = "That’s the airfield. It’s all scrap going in one end and planes coming out the other." }
-b7_02 = { who = "jo", text = "One bay gone. Halve that sky again for me." }
+# --- 7. The airfields
+# First sight of a launch bay
+b7_01 = { who = "jo", text = "That’s one of their airfields. Scrap going in one end, planes coming out the other." }
+# First bay destroyed
+b7_02 = { who = "jo", text = "One bay gone. One bomb each, Redline. Thin that sky out for me." }
+# Last bay or mast destroyed
 b7_03 = { who = "jo", text = "That’s it. That’s all of it. They’re running." }
+# Five seconds later
 b7_04 = { who = "jo", text = "Bring her in, Redline. Any pad you like." }
 
 # --- Reactive lines
+# These can repeat. Where a trigger has two, one is picked at random, and the same
+# line never plays twice running. They keep 20 seconds apart, except pad attacks.
+# Fuel at 25%, after the first time
 fuel_a = { who = "jo", text = "Fuel. Come home." }
 fuel_b = { who = "jo", text = "You’re light. Turn round while you still can." }
+# Fuel at 10%
 fuel_c = { who = "jo", text = "Redline. Now. Please." }
+# Hull under 30%
 hull_a = { who = "jo", text = "You’re trailing smoke. Bring her in and let me look." }
 hull_b = { who = "jo", text = "That’s a lot of holes. Come and get some fewer." }
+# Out of bombs
 ammo_a = { who = "jo", text = "Racks are empty. I’ve got more." }
+# Landing with under 5% fuel
 land_a = { who = "jo", text = "You landed on fumes. Don’t do that. Nicely flown. Don’t do that." }
+# Landing with under 15% hull
 land_b = { who = "jo", text = "Oh, what have you done to her?" }
+# Leaving before the resupply is done
 land_c = { who = "jo", text = "That’s not full! Fine. Go." }
+# Bomber near a home pad
 pad_a = { who = "jo", text = "Bomber over the base! We need you back here!" }
+# Bomber near the forward pad
 pad_b = { who = "jo", text = "They’re going for the forward pad!" }
+# Forward pad lost
 pad_c = { who = "jo", text = "Forward pad’s gone. My people got out. It’s the long way home again." }
+# Both home pads lost, forward pad still open
 pad_d = { who = "jo", text = "We’ve lost the field. I’m at the forward pad. Don’t lose this one." }
 
-# --- Respawn lines
+# --- Respawn lines, spoken over the 3-second respawn
+# First loss, whatever the cause
 die_01 = { who = "elder", text = "No. No, that’s not how it went. Let me tell that part again." }
+# Out of fuel
 die_02 = { who = "elder", text = "No. Redline had more fuel than that." }
+# Shot down by a nest at the bridge
 die_03 = { who = "elder", text = "Not the bridge. It didn’t end at the bridge." }
+# Shot down by anything else
 die_04 = { who = "elder", text = "No, Redline saw that one coming." }
-# Unused since mid-air collisions were removed.
+# UNUSED: this was for mid-air collisions, which were removed
 die_05 = { who = "elder", text = "That’s just silly. Go back." }
+# Third loss
 die_06 = { who = "elder", text = "Bear with me. I’ll get it right." }
+# Fifth loss
 die_07 = { who = "elder", text = "There are a lot of ways this could have gone." }
+# Every loss after that
 die_08 = { who = "elder", text = "Again." }
+# The mission is lost
 fail_01 = { who = "elder", text = "And if it had gone that way, there’d be nobody here to tell you about it." }
 
 # --- Debrief. {rounds} is the player's real total.
 deb_01 = { who = "jo", text = "Canopy up. Come on, out. You did it, you mad thing." }
 deb_02 = { who = "elder", text = "{rounds} rounds, Redline fired that day. I know because I counted what was left." }
+# No pad lost
 deb_03a = { who = "elder", text = "We didn’t lose a single pad. I slept that night. First time in eleven days." }
+# A pad lost
 deb_03b = { who = "elder", text = "We rebuilt the pad. We got very good at rebuilding." }
+# Convoy destroyed. From here on, only if the Controller has called
 deb_04a = { who = "elder", text = "That convoy, though. Somebody told us where it would be." }
+# Convoy not destroyed
 deb_04b = { who = "elder", text = "The convoy got away. But somebody had told us where it would be." }
 deb_05 = { who = "elder", text = "So I checked the log, to see who’d called." }
+# Jo alone at the radio desk
 deb_06 = { who = "jo", text = "That can’t be right." }
 deb_07 = { who = "elder", text = "It came from a weather satellite." }

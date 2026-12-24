@@ -12,11 +12,18 @@ pub struct Autopilot {
     /// Leaves the primary targets alone until this mission time, so the later
     /// beats (convoy, bombers, full Dart pressure) get their turn.
     patience: f32,
+    /// And then takes at most one primary target in this many seconds.
+    pace: f32,
 }
 
 impl Autopilot {
     pub fn new(patience: f32) -> Self {
         Self { patience, ..Default::default() }
+    }
+
+    /// Works through the primary targets at something like a person's speed.
+    pub fn steady(patience: f32, pace: f32) -> Self {
+        Self { patience, pace, ..Default::default() }
     }
 
     pub fn fly(&mut self, w: &World) -> Input {
@@ -98,8 +105,11 @@ impl Autopilot {
                 .map(|s| s.pos)
         };
         let flak = nearest(Kind::Flak);
-        if flak.is_some() || w.clock >= self.patience {
-            return flak.or(nearest(Kind::Mast)).or(nearest(Kind::Bay));
+        let done = w.sites.iter().filter(|s| s.primary() && !s.alive()).count();
+        if flak.is_some() || w.clock >= self.patience + self.pace * done as f32 {
+            let near = |p: &Vec2| p.distance(at);
+            let primary = [nearest(Kind::Mast), nearest(Kind::Bay)].into_iter().flatten();
+            return flak.or(primary.min_by(|a, b| near(a).total_cmp(&near(b))));
         }
         // Waiting: trucks, then Darts, then a slow lap over the west bank.
         let truck = w.vehicles.iter().find(|v| v.kind == Kind::Truck && v.along > 0.0).map(|v| v.pos);

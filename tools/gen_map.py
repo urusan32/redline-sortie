@@ -63,6 +63,9 @@ woods = blobs(26, (100, 2500), (60, 3000), (110, 290))
 farms = [(rng.randrange(2, 62) * T, rng.randrange(4, 88) * T, rng.randrange(6, 12) * T, rng.randrange(5, 9) * T) for _ in range(20)]
 ridges = blobs(26, (2700, 4050), (40, 3040), (110, 300))
 clear = [(*home, 330), (*forward, 170), (*sch(636, 116), 330), (*sch(641, 362), 130), (*sch(470, 296), 230)]
+# The smaller airfields: centre, and how many launch bays each has.
+fields = [((3010, 1090), 2), ((3850, 1390), 1), ((2990, 2530), 2), ((3850, 2720), 1)]
+clear += [(*at, 200) for at, _ in fields]
 
 
 def wob(x, y):
@@ -91,6 +94,7 @@ def is_farm(x, y):
 
 tarmac_rects = [(home[0] - 330, home[1] - 200, home[0] + 330, home[1] + 170),
                 (sch(636, 116)[0] - 240, 90, sch(636, 116)[0] + 200, 690)]
+tarmac_rects += [(x - 70 * n - 30, y - 100, x + 70 * n + 30, y + 100) for (x, y), n in fields]
 
 
 def is_tarmac(x, y):
@@ -191,8 +195,64 @@ objects = [
 ]
 props = '<property name="path" value="{}"/><property name="at" type="float" value="{}"/>'
 for i, (path, at) in enumerate((("patrol_west", .12), ("patrol_west", .38), ("patrol_west", .62), ("patrol_west", .9),
-                                ("patrol_east", .3), ("patrol_east", .75))):
+                                ("patrol_east", .3), ("patrol_east", .75), ("patrol_east", .1), ("patrol_east", .55),
+                                ("convoy", .15), ("convoy", .35))):
     objects.append(obj(f"buggy_{i + 1}", "buggy", 40 * i, -40, props=props.format(path, at)))
+
+bays = [(ax - 40, 210), (ax - 110, 500)]
+for (x, y), n in fields:
+    for i in range(n):
+        bays.append((x + 140 * (i - (n - 1) / 2), y))
+        objects.append(obj(f"bay_{len(bays)}", "bay", *bays[-1]))
+
+# Defences and buildings on the east bank. Each airfield gets some of its own,
+# and the rest are scattered.
+scatter = random.Random(5)
+defences = [(bx - 150, by - 90), (bx + 10, by), (bx + 170, by + 90)]
+buildings = []
+
+
+def blocked(x, y, gap):
+    tx, ty = int(x // T), int(y // T)
+    if any((tx + i, ty + j) in road_cells for i in (-1, 0, 1) for j in (-1, 0, 1)):
+        return True
+    if not (river_x(y) + 170 < x < W * T - 60 and 60 < y < H * T - 60):
+        return True
+    sites = [(p, 105) for p in bays + [sch(641, 362)]] + [(p, gap) for p in defences] + [(p, 62) for p in buildings]
+    return any(math.hypot(x - p[0], y - p[1]) < r for p, r in sites)
+
+
+def place(kind, near=None, reach=0, gap=62):
+    for _ in range(4000):
+        if near:
+            a, r = scatter.uniform(0, math.tau), scatter.uniform(100, reach)
+            x, y = near[0] + r * math.cos(a), near[1] + r * math.sin(a)
+        else:
+            x, y = scatter.uniform(2700, W * T - 60), scatter.uniform(60, H * T - 60)
+        if not blocked(x, y, gap):
+            x, y = round(x), round(y)
+            (defences if kind in ("battery", "gun", "sam") else buildings).append((x, y))
+            objects.append(obj(kind, kind, x, y))
+            if kind == "fuel":                                     # tanks stand in pairs, and go up together
+                buildings.append((x + 34, y))
+                objects.append(obj(kind, kind, x + 34, y))
+            return
+    raise SystemExit(f"no room for another {kind}")
+
+
+for near, guard in (((ax - 80, 380), ("gun", "gun", "battery", "sam")), (fields[0][0], ("gun", "battery")),
+                    (fields[1][0], ("gun", "sam")), (fields[2][0], ("gun", "battery")), (fields[3][0], ("gun",)),
+                    (sch(641, 362), ("gun", "sam", "battery"))):
+    for kind in guard:
+        place(kind, near, 260, 120)
+    for kind in ("fuel", "scrap", "generator"):
+        place(kind, near, 250)
+for kind, n in (("sam", 2), ("battery", 4), ("gun", 5)):
+    for _ in range(n):
+        place(kind, gap=260)
+for kind, n in (("fuel", 4), ("scrap", 7), ("generator", 4)):
+    for _ in range(n):
+        place(kind)
 
 OUT.mkdir(parents=True, exist_ok=True)
 target = OUT / "varn.tmx"

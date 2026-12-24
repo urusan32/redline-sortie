@@ -3,7 +3,11 @@
 
 Any file can be replaced by one of the same name. The four music stems are the
 same length and loop together, so the game can fade between them in time.
+
+    python3 tools/gen_audio.py                  # everything
+    python3 tools/gen_audio.py missile_alert    # just one sound
 """
+import sys
 import wave
 from pathlib import Path
 
@@ -44,6 +48,8 @@ def decay(sec, k):
 
 
 def save(name, x, peak=.8):
+    if sys.argv[1:] and name not in sys.argv[1:]:
+        return
     x = x / max(np.abs(x).max(), 1e-9) * peak
     OUT.mkdir(parents=True, exist_ok=True)
     with wave.open(str(OUT / f"{name}.wav"), "wb") as w:
@@ -89,6 +95,7 @@ def sfx():
     save("low_fuel", faded(osc(740, .16, "sq") * .6 + osc(745, .16) * .4), .35)
     save("refill", faded(osc(420 + 500 * t(.05) / .05, .05, "tri")), .4)
     save("resupplied", faded(np.concatenate([osc(f, .08, "tri") for f in (523, 659, 784, 1047)])), .45)
+    save("missile_alert", faded(np.concatenate([osc(980, .06, "sq"), osc(1310, .06, "sq")])), .4)
     save("click", low(noise(.03), 3000) * decay(.03, 160), .4)
     save("landed", low(noise(.4), 1200) * decay(.4, 10) + osc(80, .4) * decay(.4, 12), .6)
     s = .9
@@ -214,4 +221,4 @@ def music():
 if __name__ == "__main__":
     sfx()
     music()
-    print(f"wrote {len(list(OUT.glob('*.wav')))} files to {OUT}")
+    print(f"wrote {', '.join(sys.argv[1:]) or 'every sound'} to {OUT}")
