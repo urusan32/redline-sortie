@@ -90,7 +90,8 @@ made, including any you have replaced.
 
 The simulation in `src/world.rs` knows nothing about graphics or sound and is
 fully deterministic. The rest of the code draws it, plays its events and handles
-menus. Readable descriptions of the rules are in `features/`. Architecture notes
-are in [CLAUDE.md](CLAUDE.md).
+menus. Readable descriptions of the rules are in `features/`. The full
+design is in [design.md](design.md), and architecture notes are in
+[CLAUDE.md](CLAUDE.md).
 
 ![The Elder's map, shown while you respawn](docs/respawn.png)

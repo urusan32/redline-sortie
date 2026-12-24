@@ -1,40 +1,45 @@
 # Redline Sortie: working notes
 
 Top-down air combat in Rust and macroquad. README.md covers playing and editing
-data; this file covers what is not obvious from the code.
+data, design.md is the full design, and this file covers what is not obvious from
+the code.
 
 ## Where things stand
 
-- The first draft (menu and Level 1) matched the design document. The user found
-  it worked to spec but was not much fun, so **their playtesting notes outrank
-  the document**. Do not redesign ahead of those notes.
-- First round of notes, done. Keep these unless the user says otherwise:
-  - Flight is tight, not floaty: high `grip` and `turn_response`, and a camera
-    that never trails the jet (only its look-ahead eases).
-  - Missiles lock well past the screen edge, in a wide cone. `range` in
-    `weapons.toml` stays inside `radar_range` in `jets.toml`.
-  - No mid-air collisions. Darts fire a burst as they close, then fly past.
-  - The map edge is a wall that player and enemy planes bounce off. Only planes
-    leaving for good (retreat, or a Mule that is done) cross it, going east.
-    Trucks still drive in from beyond it.
-  - Kestrel has 6 bombs, up from 4, because the Bulwark was far better.
-  - Jets can be switched on any pad, keeping the same share of supplies.
-- Second round, done: strong missiles are answered with more enemies, not weaker
-  missiles. Darts build every 12 s, up to 4 per bay. Mules come in growing waves
-  from 2:00 (`[mules]` in `level1.toml`); keep a lull between waves, because
-  constant bombers would mean constant defending.
-- Suspected pacing problem: with the document's hull values, the autopilot wins
-  in about 1.6 minutes, before the first bombers (2:00) and the convoy (4:00). Par is
-  12 minutes.
-- Settled: slowing down over a pad is enough to land; one difficulty; macroquad.
-- Chosen here, not in the document: pad hull, kill points, rank thresholds, the
-  stepped `dart_cap`, fuel drain above cruise.
-- In the document but not built: tracker music, control remapping, a Steam Deck
-  build, a HUD strip in the letterbox. Collisions are brute force, not a spatial
-  hash; entity counts are small enough.
-- The story bible, script and design document are private claude.ai artifacts.
-  If memory has no links, ask the user. The bible has campaign twists: keep
-  spoilers out of the README and other public text.
+- **design.md is the design document.** It replaced the original on claude.ai,
+  which is out of date. When a rule or number changes, update design.md too; its
+  last section records what playtesting changed and why.
+- The user's playtesting notes outrank any document. Two rounds are in, and they
+  call the result "much better". Do not redesign ahead of their notes.
+- Suspected pacing problem: the autopilot wins in about 1.6 minutes, before
+  the first bombers (2:00) and the convoy (4:00). Par is 12 minutes. If players rush too, tougher bays are the likely fix.
+- Rank thresholds are now too generous: more enemies mean more points, so long
+  autopilot runs score 15,000 to 18,000 and an S needs 11,000. Retune them once
+  the enemy numbers settle.
+- Collisions are brute force; entity counts are small enough.
+- The story bible, script and original design document are private claude.ai
+  artifacts. If memory has no links, ask the user. The bible has campaign
+  twists: keep spoilers out of design.md, the README and other public text.
+
+## Rules that are easy to break
+
+- **Lock:** missile `range` must stay inside `radar_range` in `jets.toml`, so
+  every target shows on the radar. The lock favours its current target, and
+  skips planes that missiles in flight will already finish.
+- **Lock display:** a wedge on the radar for the cone, a box on the locked dot,
+  and an arrow with the distance at the screen edge for off-screen targets.
+- **Wall:** `bounce` in `world.rs` mirrors position, velocity and heading. Only
+  planes leaving for good (the retreat, or a Mule with nothing left to bomb)
+  cross it, going east. Trucks still drive in from beyond it.
+- **Switching jets:** the new jet keeps the same share of hull, fuel and ammo.
+  It must never become a quicker way to resupply.
+- **Mule waves:** keep a lull between waves. A wave is shared among the bays
+  still standing, so losing one of two halves it, rounded up. The first wave is
+  a single Mule because Jo's line b5_01 describes one.
+- **Bomber warning:** "BOMBERS INBOUND" counts Mules still heading for a pad. The
+  siren only sounds within `warn_range` of one.
+- **Balance:** if missiles feel too strong, add enemies; do not weaken missiles.
+- The Elder's collision line, die_05, is unused but kept in `script.toml`.
 
 ## Commands
 
