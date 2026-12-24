@@ -1,0 +1,318 @@
+//! Runs `features/*.feature` against the simulation.
+
+use cucumber::{World as _, given, then, when};
+use glam::{Vec2, vec2};
+use redline_sortie::{
+    data::{Defs, JetKind},
+    level::Level,
+    world::*,
+};
+use std::sync::Arc;
+
+#[derive(cucumber::World)]
+#[world(init = Self::new)]
+struct Game {
+    w: World,
+    seen: Vec<Event>,
+    fell_at: Vec2,
+}
+
+impl std::fmt::Debug for Game {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "clock {:.2}, {:?}", self.w.clock, self.w.jet)
+    }
+}
+
+impl Game {
+    fn new() -> Self {
+        let w = World::new(Arc::new(Defs::load()), Arc::new(Level::load()), JetKind::Kestrel, 1);
+        Self { w, seen: vec![], fell_at: Vec2::ZERO }
+    }
+
+    fn board(&mut self, name: &str) {
+        let kind = if name == "Bulwark" { JetKind::Bulwark } else { JetKind::Kestrel };
+        self.w = World::new(self.w.defs.clone(), self.w.level.clone(), kind, 1);
+    }
+
+    /// In level flight over empty farmland.
+    fn airborne(&mut self, name: &str) {
+        self.board(name);
+        self.w.launched = true;
+        let cruise = self.w.def().cruise;
+        let j = &mut self.w.jet;
+        j.state = JetState::Flying;
+        j.pos = vec2(400.0, 900.0);
+        j.heading = 0.0;
+        j.vel = vec2(cruise, 0.0);
+    }
+
+    fn step(&mut self, seconds: f32, input: Input) {
+        for _ in 0..(seconds / DT).round() as usize {
+            self.w.step(input);
+            self.seen.extend(self.w.events.iter().copied());
+            if let Some(Event::PlayerDown { pos, .. }) =
+                self.w.events.iter().find(|e| matches!(e, Event::PlayerDown { .. }))
+            {
+                self.fell_at = *pos;
+            }
+        }
+    }
+
+    fn hit(&mut self, pos: Vec2, times: usize) {
+        for _ in 0..times {
+            self.w.bombs.push(Bomb { pos, vel: Vec2::ZERO, timer: 0.0, hostile: false });
+        }
+        self.step(DT, Input::default());
+    }
+
+    fn sites(&self, want: impl Fn(&Site) -> bool) -> Vec<Vec2> {
+        self.w.sites.iter().filter(|s| want(s)).map(|s| s.pos).collect()
+    }
+
+    /// Has a bay build a Dart, then puts it where the scenario wants it.
+    fn dart_at(&mut self, pos: Vec2) {
+        self.w.clock = self.w.defs.level.timing.first_darts;
+        for s in &mut self.w.sites {
+            s.cd = if s.name == "bay_north" { 0.0 } else { 999.0 };
+        }
+        self.step(DT, Input::default());
+        assert_eq!(self.w.planes.len(), 1);
+        let p = &mut self.w.planes[0];
+        p.pos = pos;
+        p.heading = 0.0;
+        self.w.step(Input::default());
+    }
+}
+
+fn controls(name: &str) -> Input {
+    match name {
+        "minimum throttle" => Input { throttle: -1.0, ..Default::default() },
+        "afterburner" => Input { burner: true, ..Default::default() },
+        "cruise" | "rest" => Input::default(),
+        other => panic!("no setting called {other}"),
+    }
+}
+
+#[given(regex = r"^a (Kestrel|Bulwark) in flight$")]
+fn in_flight(g: &mut Game, name: String) {
+    g.airborne(&name);
+}
+
+#[given(regex = r"^a (Kestrel|Bulwark) in flight with (\d+) seconds of fuel$")]
+fn in_flight_with_fuel(g: &mut Game, name: String, fuel: f32) {
+    g.airborne(&name);
+    g.w.jet.fuel = fuel;
+}
+
+#[given(regex = r"^a (Kestrel|Bulwark) in flight over a home pad at (\d+) units per second$")]
+fn over_pad(g: &mut Game, name: String, speed: f32) {
+    g.airborne(&name);
+    let cruise = g.w.def().cruise;
+    g.w.jet.pos = g.w.pads[0].pos - vec2(66.0, 0.0);
+    g.w.jet.vel = vec2(speed, 0.0);
+    g.w.jet.throttle = speed / cruise;
+}
+
+#[given(regex = r"^a (Kestrel|Bulwark) landed on a home pad with nothing left$")]
+fn landed_empty(g: &mut Game, name: String) {
+    g.board(&name);
+    let j = &mut g.w.jet;
+    (j.hull, j.fuel, j.rounds, j.missiles, j.bombs) = (1.0, 0.0, 0, 0, 0);
+}
+
+#[given("every pad is destroyed")]
+fn no_pads(g: &mut Game) {
+    g.w.pads.iter_mut().for_each(|p| p.state = PadState::Lost);
+}
+
+#[given("a Kestrel in flight facing a flak nest")]
+fn facing_nest(g: &mut Game) {
+    g.airborne("Kestrel");
+    g.w.jet.pos = g.sites(|s| s.kind == Kind::Flak)[0] - vec2(500.0, 0.0);
+}
+
+#[given("a Kestrel in flight with a Dart ahead")]
+fn dart_ahead(g: &mut Game) {
+    g.airborne("Kestrel");
+    let at = g.w.jet.pos + vec2(300.0, 0.0);
+    g.dart_at(at);
+}
+
+#[given(regex = r"^a Kestrel in flight with a Dart (\d+) units away$")]
+fn dart_away(g: &mut Game, gap: f32) {
+    g.airborne("Kestrel");
+    let at = g.w.jet.pos + vec2(gap, 0.0);
+    g.dart_at(at);
+}
+
+#[when(regex = r"^the world steps for ([\d.]+) seconds at (.+)$")]
+fn steps(g: &mut Game, seconds: f32, setting: String) {
+    g.step(seconds, controls(&setting));
+}
+
+#[when("the player throttles up")]
+fn throttles_up(g: &mut Game) {
+    g.step(DT, Input { throttle: 1.0, ..Default::default() });
+}
+
+#[when(regex = r"^(\d+) seconds pass while landed$")]
+fn wait_landed(g: &mut Game, seconds: f32) {
+    g.w.jet.state = JetState::Landed { pad: 0 };
+    g.step(seconds, Input::default());
+}
+
+#[when("a bomb lands on a flak nest")]
+fn bomb_nest(g: &mut Game) {
+    let at = g.sites(|s| s.kind == Kind::Flak)[0];
+    g.hit(at, 1);
+}
+
+#[when("every flak nest is destroyed")]
+fn bomb_nests(g: &mut Game) {
+    for at in g.sites(|s| s.kind == Kind::Flak) {
+        g.hit(at, 1);
+    }
+}
+
+#[when("the radar mast is destroyed")]
+fn bomb_mast(g: &mut Game) {
+    let at = g.sites(|s| s.kind == Kind::Mast)[0];
+    g.hit(at, 2);
+    g.step(DT, Input::default());
+}
+
+#[when("every primary target is destroyed")]
+fn bomb_primaries(g: &mut Game) {
+    for at in g.sites(|s| s.primary()) {
+        g.hit(at, 4);
+    }
+}
+
+#[when("a cannon round hits a launch bay")]
+fn shoot_bay(g: &mut Game) {
+    let pos = g.sites(|s| s.kind == Kind::Bay)[0];
+    let damage = g.w.defs.weapons.cannon.damage;
+    g.w.bullets.push(Bullet { pos, vel: Vec2::ZERO, life: 1.0, damage, cause: None });
+    g.step(DT, Input::default());
+}
+
+#[when(regex = r"^the player holds the missile button for (\d+) seconds?$")]
+fn hold_missile(g: &mut Game, seconds: f32) {
+    g.step(seconds, Input { missile: true, ..Default::default() });
+}
+
+#[when("the convoy is destroyed")]
+fn destroy_convoy(g: &mut Game) {
+    g.w.clock = g.w.defs.level.timing.convoy;
+    g.step(DT, Input::default());
+    assert_eq!(g.w.convoy, Convoy::Rolling);
+    for at in g.w.vehicles.iter().filter(|v| v.kind == Kind::Truck).map(|v| v.pos).collect::<Vec<_>>() {
+        g.hit(at, 1);
+    }
+}
+
+#[when("the player lands on a pad")]
+fn land(g: &mut Game) {
+    g.w.jet.pos = g.w.pads[0].pos;
+    g.w.jet.vel = vec2(90.0, 0.0);
+    g.w.jet.throttle = 0.4;
+    g.step(1.3, Input { turn: 1.0, throttle: -1.0, ..Default::default() });
+}
+
+#[then("the jet is destroyed")]
+fn is_destroyed(g: &mut Game) {
+    assert!(matches!(g.w.jet.state, JetState::Down { .. }), "{g:?}");
+}
+
+#[then(regex = r"^the player respawns at the nearest supply pad after (\d+) seconds$")]
+fn respawns(g: &mut Game, seconds: f32) {
+    let pad = g.w.nearest_pad(g.fell_at).expect("a pad");
+    let mut waited = 0.0;
+    // One second had already passed since the fuel ran out.
+    while !g.w.flying() && waited < seconds + 1.0 {
+        g.step(DT, Input::default());
+        waited += DT;
+    }
+    assert!((waited - (seconds - 1.0)).abs() < 0.1, "took {waited} more seconds");
+    assert!(g.seen.contains(&Event::Respawned));
+    assert!(g.w.jet.pos.distance(g.w.pads[pad].pos) < 5.0);
+    assert_eq!(g.w.jet.hull, g.w.def().hull);
+}
+
+#[then("the jet is landed")]
+fn is_landed(g: &mut Game) {
+    assert!(matches!(g.w.jet.state, JetState::Landed { .. }), "{g:?}");
+}
+
+#[then("the jet is flying")]
+fn is_flying(g: &mut Game) {
+    assert!(g.w.flying(), "{g:?}");
+}
+
+#[then("the jet is fully supplied")]
+fn is_full(g: &mut Game) {
+    let (j, d) = (&g.w.jet, g.w.def());
+    assert_eq!((j.hull, j.fuel, j.rounds, j.missiles, j.bombs), (d.hull, d.fuel, d.rounds, d.missiles, d.bombs));
+}
+
+#[then(regex = r"^the fuel is about (\d+) seconds$")]
+fn fuel_is(g: &mut Game, want: f32) {
+    assert!((g.w.jet.fuel - want).abs() < 1.5, "{} seconds", g.w.jet.fuel);
+}
+
+#[then(regex = r"^(\d+) flak nests are left$")]
+fn nests_left(g: &mut Game, n: usize) {
+    assert_eq!(g.w.alive_count(Kind::Flak), n);
+}
+
+#[then(regex = r"^the forward pad is (open|closed)$")]
+fn forward_is(g: &mut Game, state: String) {
+    let want = if state == "open" { PadState::Open } else { PadState::Closed };
+    assert_eq!(g.w.pads.iter().find(|p| p.forward).unwrap().state, want);
+}
+
+#[then("no missile has been fired")]
+fn no_missile(g: &mut Game) {
+    assert!(g.w.missiles.is_empty());
+    assert_eq!(g.w.jet.missiles, g.w.def().missiles);
+}
+
+#[then("the Dart is destroyed")]
+fn dart_dead(g: &mut Game) {
+    assert!(g.seen.iter().any(|e| matches!(e, Event::Destroyed { kind: Kind::Dart, .. })));
+}
+
+#[then(regex = r"^the launch bay has (\d+) hull left$")]
+fn bay_hull(g: &mut Game, hull: f32) {
+    assert_eq!(g.w.sites.iter().find(|s| s.kind == Kind::Bay).unwrap().hull, hull);
+}
+
+#[then("the Dart is hunting the player")]
+fn dart_hunts(g: &mut Game) {
+    assert_ne!(g.w.planes[0].ai, Ai::Patrol);
+}
+
+#[then("the Dart is on patrol")]
+fn dart_patrols(g: &mut Game) {
+    assert_eq!(g.w.planes[0].ai, Ai::Patrol);
+}
+
+#[then(regex = r"^each bay builds a Dart every (\d+) seconds$")]
+fn dart_rate(g: &mut Game, seconds: f32) {
+    assert_eq!(g.w.dart_interval(), seconds);
+}
+
+#[then(regex = r"^the mission is (won|lost|still being played)$")]
+fn mission_is(g: &mut Game, how: String) {
+    let want = match how.as_str() {
+        "won" => Outcome::Won,
+        "lost" => Outcome::Lost,
+        _ => Outcome::Playing,
+    };
+    assert_eq!(g.w.outcome, want, "{g:?}");
+}
+
+fn main() {
+    // `cargo test` passes its own flags along; cucumber should not see them.
+    futures::executor::block_on(Game::cucumber().with_default_cli().fail_on_skipped().run_and_exit("features"));
+}

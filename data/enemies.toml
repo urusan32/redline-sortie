@@ -1,0 +1,65 @@
+[dart]
+hull = 20
+score = 100
+radius = 9
+speed = 235
+turn_rate = 115
+sight = 400               # loses you past this once the radar mast is down
+gun_range = 260
+burst = 3
+burst_gap = 0.11
+reload = 1.5
+damage = 4
+bullet_speed = 420
+attack_time = 4.0         # breaks off after this long in range
+break_time = 2.8
+
+[mule]
+hull = 60
+score = 250
+radius = 16
+speed = 92
+turn_rate = 40
+bombs = 4
+bomb_gap = 0.45
+bomb_damage = 25
+warn_range = 650          # distance from a pad that raises the alarm
+
+[buggy]
+hull = 15
+score = 50
+radius = 9
+speed = 42
+gun_range = 190
+reload = 1.7
+damage = 3
+bullet_speed = 260
+
+[truck]
+hull = 30
+score = 100
+radius = 11
+speed = 32
+spacing = 60
+
+[flak]
+hull = 50
+score = 150
+radius = 14
+range = 260
+reload = 1.7
+traverse = 75             # barrel turn rate; approach from behind it
+shots = 5
+spread = 44               # degrees across the whole fan
+damage = 8
+bullet_speed = 230
+
+[bay]
+hull = 200
+radius = 30
+dart_every = 20
+mule_every = 60
+
+[mast]
+hull = 120
+radius = 18

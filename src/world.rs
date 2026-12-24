@@ -1,0 +1,1325 @@
+//! The simulation. Everything here is a pure function of the starting state
+//! and the stream of [`Input`]s, so a recorded stream is a replay.
+
+use crate::data::{Defs, JetDef, JetKind};
+use crate::level::{Level, Route};
+use glam::{Vec2, vec2};
+use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
+
+pub const DT: f32 = 1.0 / 60.0;
+
+/// One tick of player intent. `missile` and `bomb` act while held.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Input {
+    /// -1 is left, 1 is right.
+    pub turn: f32,
+    /// -1 slows down, 1 speeds up.
+    pub throttle: f32,
+    pub burner: bool,
+    pub fire: bool,
+    pub missile: bool,
+    pub bomb: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Dart,
+    Mule,
+    Buggy,
+    Truck,
+    Flak,
+    Bay,
+    Mast,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cause {
+    Fuel,
+    Flak,
+    Gunfire,
+    Collision,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Event {
+    WheelsUp { first: bool, full: bool },
+    Landed { pad: usize, first: bool, fuel: f32, hull: f32 },
+    Resupplied,
+    RefillTick,
+    CannonFired { pos: Vec2 },
+    EnemyFired { pos: Vec2 },
+    FlakFired { pos: Vec2 },
+    MissileFired { pos: Vec2 },
+    LockAcquired,
+    EmptyClick,
+    BombDropped,
+    OutOfBombs,
+    BombHit { pos: Vec2 },
+    MissileHit { pos: Vec2 },
+    Hit { pos: Vec2 },
+    PlayerHit { pos: Vec2, damage: f32 },
+    Destroyed { kind: Kind, pos: Vec2 },
+    DartsLaunched,
+    RiverCrossed,
+    MuleLaunched { id: u32 },
+    MuleNearPad { id: u32, pad: usize },
+    PadHit { pad: usize },
+    PadLost { pad: usize },
+    ForwardPadOpened,
+    ConvoyArrived,
+    ConvoyDestroyed,
+    ConvoyEscaped,
+    PrimariesDestroyed,
+    PlayerDown { cause: Cause, pos: Vec2, losses: u32 },
+    Respawned,
+    Won,
+    Lost,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum JetState {
+    Landed { pad: usize },
+    Flying,
+    Down { timer: f32 },
+}
+
+#[derive(Clone, Debug)]
+pub struct Jet {
+    pub state: JetState,
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub heading: f32,
+    pub turn_vel: f32,
+    /// Target speed as a multiple of cruise.
+    pub throttle: f32,
+    pub burner: bool,
+    pub hull: f32,
+    pub fuel: f32,
+    pub rounds: u32,
+    pub missiles: u32,
+    pub bombs: u32,
+    pub shield: f32,
+    /// Seconds spent slow over a pad.
+    pub land_timer: f32,
+    refill: [f32; 3],
+    gun_cd: f32,
+    missile_cd: f32,
+    bomb_cd: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ai {
+    Patrol,
+    Attack { time: f32 },
+    Break { time: f32, dir: f32 },
+}
+
+/// A Dart or a Mule.
+#[derive(Clone, Debug)]
+pub struct Plane {
+    pub id: u32,
+    pub kind: Kind,
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub heading: f32,
+    pub hull: f32,
+    pub bay: usize,
+    pub ai: Ai,
+    pub target_pad: Option<usize>,
+    pub start: Vec2,
+    pub bombs: u32,
+    burst: u32,
+    gun_cd: f32,
+    crossed: bool,
+    warned: bool,
+}
+
+/// A buggy or a truck, following a route.
+#[derive(Clone, Debug)]
+pub struct Vehicle {
+    pub kind: Kind,
+    pub route: String,
+    pub along: f32,
+    pub dir: f32,
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub heading: f32,
+    pub hull: f32,
+    gun_cd: f32,
+}
+
+/// A fixed enemy site. Dead ones stay in the list as rubble.
+#[derive(Clone, Debug)]
+pub struct Site {
+    pub kind: Kind,
+    pub name: String,
+    pub pos: Vec2,
+    pub hull: f32,
+    pub max_hull: f32,
+    pub aim: f32,
+    pub cd: f32,
+    pub mule_cd: f32,
+}
+
+impl Site {
+    pub fn alive(&self) -> bool {
+        self.hull > 0.0
+    }
+    pub fn primary(&self) -> bool {
+        matches!(self.kind, Kind::Bay | Kind::Mast)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadState {
+    Closed,
+    Open,
+    Lost,
+}
+
+#[derive(Clone, Debug)]
+pub struct Pad {
+    pub pos: Vec2,
+    pub hull: f32,
+    pub forward: bool,
+    pub state: PadState,
+}
+
+#[derive(Clone, Debug)]
+pub struct Bullet {
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub life: f32,
+    pub damage: f32,
+    /// `None` for the player's own rounds.
+    pub cause: Option<Cause>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Missile {
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub heading: f32,
+    pub life: f32,
+    pub target: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Bomb {
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub timer: f32,
+    /// Hostile bombs damage pads; the player's damage enemies.
+    pub hostile: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Convoy {
+    Pending,
+    Rolling,
+    Destroyed,
+    Escaped,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Playing,
+    Won,
+    Lost,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Stats {
+    pub kill_points: i32,
+    pub kills: u32,
+    pub objective_points: i32,
+    pub rounds_fired: u32,
+    pub jets_lost: u32,
+    pub pads_lost: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScoreSheet {
+    pub rows: Vec<(&'static str, i32)>,
+    pub total: i32,
+    pub rank: char,
+}
+
+/// xorshift32; small, seedable and the same on every machine.
+#[derive(Clone, Debug)]
+pub struct Rng(u32);
+
+impl Rng {
+    pub fn new(seed: u32) -> Self {
+        Self(seed.wrapping_mul(0x9E37_79B9) | 1)
+    }
+    pub fn unit(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        (self.0 >> 8) as f32 / (1 << 24) as f32
+    }
+    /// Uniform in -1..1.
+    pub fn signed(&mut self) -> f32 {
+        self.unit() * 2.0 - 1.0
+    }
+}
+
+pub fn heading_vec(a: f32) -> Vec2 {
+    vec2(a.cos(), a.sin())
+}
+
+pub fn angle_of(v: Vec2) -> f32 {
+    v.y.atan2(v.x)
+}
+
+/// Shortest signed turn from `a` to `b`.
+pub fn angle_diff(a: f32, b: f32) -> f32 {
+    (b - a + PI).rem_euclid(TAU) - PI
+}
+
+fn turn_towards(a: f32, b: f32, max: f32) -> f32 {
+    a + angle_diff(a, b).clamp(-max, max)
+}
+
+#[derive(Clone)]
+pub struct World {
+    pub defs: Arc<Defs>,
+    pub level: Arc<Level>,
+    pub kind: JetKind,
+    /// Mission time. It starts at the first wheels-up.
+    pub clock: f32,
+    pub launched: bool,
+    pub jet: Jet,
+    pub planes: Vec<Plane>,
+    pub vehicles: Vec<Vehicle>,
+    pub sites: Vec<Site>,
+    pub pads: Vec<Pad>,
+    pub bullets: Vec<Bullet>,
+    pub missiles: Vec<Missile>,
+    pub bombs: Vec<Bomb>,
+    /// Plane being tracked, and how far the lock has built, 0 to 1.
+    pub lock: Option<(u32, f32)>,
+    pub convoy: Convoy,
+    pub forward_timer: Option<f32>,
+    pub primaries_down: bool,
+    pub outcome: Outcome,
+    pub stats: Stats,
+    pub events: Vec<Event>,
+    has_landed: bool,
+    refill_tick: f32,
+    prev: Input,
+    next_id: u32,
+    rng: Rng,
+}
+
+impl World {
+    pub fn new(defs: Arc<Defs>, level: Arc<Level>, kind: JetKind, seed: u32) -> Self {
+        let e = &defs.enemies;
+        let mut sites = Vec::new();
+        let mut site = |kind, p: &crate::level::Placement, hull| {
+            sites.push(Site {
+                kind,
+                name: p.name.clone(),
+                pos: p.pos,
+                hull,
+                max_hull: hull,
+                aim: PI,
+                cd: 0.0,
+                mule_cd: 0.0,
+            })
+        };
+        for p in &level.bays {
+            site(Kind::Bay, p, e.bay.hull);
+        }
+        site(Kind::Mast, &crate::level::Placement { name: "radar_mast".into(), pos: level.mast }, e.mast.hull);
+        for p in &level.flak {
+            site(Kind::Flak, p, e.flak.hull);
+        }
+        for (i, s) in sites.iter_mut().filter(|s| s.kind == Kind::Bay).enumerate() {
+            s.cd = defs.level.timing.first_darts;
+            s.mule_cd = defs.level.timing.first_mule + i as f32 * e.bay.mule_every / level.bays.len() as f32;
+        }
+        let pads: Vec<Pad> = level
+            .pads
+            .iter()
+            .map(|p| {
+                let forward = p.name == "forward";
+                let state = if forward { PadState::Closed } else { PadState::Open };
+                Pad { pos: p.pos, hull: defs.level.pads.hull, forward, state }
+            })
+            .collect();
+        let vehicles = level
+            .buggies
+            .iter()
+            .map(|b| {
+                let route = &level.routes[&b.path];
+                let along = route.length * b.at;
+                let (pos, d) = route.at(along);
+                Vehicle {
+                    kind: Kind::Buggy,
+                    route: b.path.clone(),
+                    along,
+                    dir: 1.0,
+                    pos,
+                    vel: Vec2::ZERO,
+                    heading: angle_of(d),
+                    hull: e.buggy.hull,
+                    gun_cd: 1.0,
+                }
+            })
+            .collect();
+        let home = pads.iter().position(|p| p.state == PadState::Open).expect("a home pad");
+        let d = defs.jets.get(kind);
+        let jet = Jet {
+            state: JetState::Landed { pad: home },
+            pos: pads[home].pos,
+            vel: Vec2::ZERO,
+            heading: 0.0,
+            turn_vel: 0.0,
+            throttle: 1.0,
+            burner: false,
+            hull: d.hull,
+            fuel: d.fuel,
+            rounds: d.rounds,
+            missiles: d.missiles,
+            bombs: d.bombs,
+            shield: 0.0,
+            land_timer: 0.0,
+            refill: [0.0; 3],
+            gun_cd: 0.0,
+            missile_cd: 0.0,
+            bomb_cd: 0.0,
+        };
+        Self {
+            defs,
+            level,
+            kind,
+            clock: 0.0,
+            launched: false,
+            jet,
+            planes: vec![],
+            vehicles,
+            sites,
+            pads,
+            bullets: vec![],
+            missiles: vec![],
+            bombs: vec![],
+            lock: None,
+            convoy: Convoy::Pending,
+            forward_timer: None,
+            primaries_down: false,
+            outcome: Outcome::Playing,
+            stats: Stats::default(),
+            events: vec![],
+            has_landed: false,
+            refill_tick: 0.0,
+            prev: Input::default(),
+            next_id: 1,
+            rng: Rng::new(seed),
+        }
+    }
+
+    pub fn def(&self) -> &JetDef {
+        self.defs.jets.get(self.kind)
+    }
+
+    pub fn flying(&self) -> bool {
+        self.jet.state == JetState::Flying
+    }
+
+    pub fn fuel_frac(&self) -> f32 {
+        self.jet.fuel / self.def().fuel
+    }
+
+    pub fn hull_frac(&self) -> f32 {
+        self.jet.hull / self.def().hull
+    }
+
+    pub fn mast_up(&self) -> bool {
+        self.sites.iter().any(|s| s.kind == Kind::Mast && s.alive())
+    }
+
+    pub fn alive_count(&self, kind: Kind) -> usize {
+        self.sites.iter().filter(|s| s.kind == kind && s.alive()).count()
+    }
+
+    pub fn nearest_pad(&self, from: Vec2) -> Option<usize> {
+        self.pads
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.state == PadState::Open)
+            .min_by(|a, b| a.1.pos.distance_squared(from).total_cmp(&b.1.pos.distance_squared(from)))
+            .map(|(i, _)| i)
+    }
+
+    /// Where a bomb dropped this instant would land.
+    pub fn bomb_sight(&self) -> Vec2 {
+        let b = &self.defs.weapons.bomb;
+        self.jet.pos + self.jet.vel * b.carry * b.fall_time
+    }
+
+    fn full(&self) -> bool {
+        let (j, d) = (&self.jet, self.def());
+        j.hull >= d.hull && j.fuel >= d.fuel && j.rounds == d.rounds && j.missiles == d.missiles && j.bombs == d.bombs
+    }
+
+    fn fill(&mut self) {
+        let d = self.def().clone();
+        let j = &mut self.jet;
+        (j.hull, j.fuel, j.rounds, j.missiles, j.bombs) = (d.hull, d.fuel, d.rounds, d.missiles, d.bombs);
+        j.refill = [0.0; 3];
+    }
+
+    /// Advances one tick of [`DT`]. `events` then holds what happened in it.
+    pub fn step(&mut self, input: Input) {
+        self.events.clear();
+        if self.outcome != Outcome::Playing {
+            return;
+        }
+        let defs = self.defs.clone();
+        if self.launched {
+            self.clock += DT;
+        }
+        self.step_jet(&defs, input);
+        self.step_weapons(&defs, input);
+        self.step_spawns(&defs);
+        self.step_planes(&defs);
+        self.step_vehicles(&defs);
+        self.step_flak(&defs);
+        self.step_bullets(&defs);
+        self.step_missiles(&defs);
+        self.step_bombs(&defs);
+        self.step_collisions(&defs);
+        self.step_pads();
+        self.check_player();
+        self.prev = input;
+    }
+
+    // --- the player ----------------------------------------------------------
+
+    fn step_jet(&mut self, defs: &Defs, input: Input) {
+        let f = &defs.jets.flight;
+        let d = self.def().clone();
+        self.jet.shield = (self.jet.shield - DT).max(0.0);
+        match self.jet.state {
+            JetState::Down { timer } => {
+                self.jet.state = JetState::Down { timer: timer - DT };
+                if timer - DT <= 0.0 {
+                    self.respawn(defs);
+                }
+            }
+            JetState::Landed { pad } => {
+                let target = self.pads[pad].pos;
+                self.jet.pos += (target - self.jet.pos) * (DT * 6.0).min(1.0);
+                self.jet.vel = Vec2::ZERO;
+                self.jet.burner = false;
+                self.jet.heading += input.turn * d.turn_rate.to_radians() * 0.6 * DT;
+                self.resupply(defs, &d);
+                if input.throttle > 0.3 || input.burner {
+                    self.take_off();
+                }
+            }
+            JetState::Flying => {
+                let j = &mut self.jet;
+                let top = d.max_speed / d.cruise;
+                let travel = (top - f.min_throttle) * f.throttle_rate * DT;
+                j.throttle = (j.throttle + input.throttle.clamp(-1.0, 1.0) * travel).clamp(f.min_throttle, top);
+                j.burner = input.burner;
+
+                // Past the edge of the map the jet is brought round to face it again.
+                let size = self.level.size();
+                let mut turn = input.turn.clamp(-1.0, 1.0);
+                let inside = j.pos.clamp(Vec2::splat(24.0), size - 24.0);
+                if inside != j.pos {
+                    let home = angle_diff(j.heading, angle_of(size / 2.0 - j.pos));
+                    if home.abs() > 0.6 {
+                        turn = home.signum();
+                    }
+                }
+                j.turn_vel += (turn * d.turn_rate.to_radians() - j.turn_vel) * (f.turn_response * DT).min(1.0);
+                j.heading = (j.heading + j.turn_vel * DT).rem_euclid(TAU);
+
+                let (target, accel) =
+                    if j.burner { (d.burner_speed, f.burner_accel) } else { (d.cruise * j.throttle, f.accel) };
+                let speed = j.vel.length();
+                let speed = speed + (target - speed) * (accel * DT).min(1.0);
+                let nose = heading_vec(j.heading);
+                // The flight path swings after the nose: that lag is the momentum.
+                let dir = angle_of(j.vel);
+                let swing = angle_diff(dir, j.heading) * (f.grip * DT).min(1.0);
+                j.vel = if j.vel.length_squared() < 1.0 { nose * speed } else { heading_vec(dir + swing) * speed };
+                j.pos = (j.pos + j.vel * DT).clamp(Vec2::ZERO, size);
+
+                let drain = if j.burner {
+                    f.drain_burner
+                } else if j.throttle <= 1.0 {
+                    let t = (j.throttle - f.min_throttle) / (1.0 - f.min_throttle);
+                    f.drain_slow + (f.drain_cruise - f.drain_slow) * t
+                } else {
+                    f.drain_cruise + (f.drain_max - f.drain_cruise) * (j.throttle - 1.0) / (top - 1.0)
+                };
+                j.fuel = (j.fuel - drain * DT).max(0.0);
+                self.try_land(defs);
+            }
+        }
+    }
+
+    fn try_land(&mut self, defs: &Defs) {
+        let t = &defs.level.timing;
+        let slow = self.jet.vel.length() < t.land_speed;
+        let over = self
+            .pads
+            .iter()
+            .position(|p| p.state == PadState::Open && p.pos.distance(self.jet.pos) < defs.level.pads.radius);
+        match over {
+            Some(pad) if slow => {
+                self.jet.land_timer += DT;
+                if self.jet.land_timer >= t.land_hold {
+                    let (fuel, hull) = (self.fuel_frac(), self.hull_frac());
+                    self.jet.state = JetState::Landed { pad };
+                    self.jet.land_timer = 0.0;
+                    self.jet.turn_vel = 0.0;
+                    self.lock = None;
+                    self.events.push(Event::Landed { pad, first: !self.has_landed, fuel, hull });
+                    self.has_landed = true;
+                    if self.primaries_down {
+                        self.finish(Outcome::Won);
+                    }
+                }
+            }
+            _ => self.jet.land_timer = 0.0,
+        }
+    }
+
+    fn resupply(&mut self, defs: &Defs, d: &JetDef) {
+        if self.full() {
+            return;
+        }
+        let step = DT / defs.level.timing.resupply;
+        let j = &mut self.jet;
+        j.fuel = (j.fuel + d.fuel * step).min(d.fuel);
+        j.hull = (j.hull + d.hull * step).min(d.hull);
+        // Whole rounds arrive as their fractions add up.
+        let slots = [(&mut j.rounds, d.rounds), (&mut j.missiles, d.missiles), (&mut j.bombs, d.bombs)];
+        for (part, (have, max)) in j.refill.iter_mut().zip(slots) {
+            *part += max as f32 * step;
+            let whole = part.floor();
+            *part -= whole;
+            *have = (*have + whole as u32).min(max);
+        }
+        self.refill_tick += DT;
+        if self.refill_tick >= 0.12 {
+            self.refill_tick = 0.0;
+            self.events.push(Event::RefillTick);
+        }
+        if self.full() {
+            self.events.push(Event::Resupplied);
+        }
+    }
+
+    fn take_off(&mut self) {
+        let full = self.full();
+        let j = &mut self.jet;
+        j.state = JetState::Flying;
+        j.throttle = 1.0;
+        // Fast enough at once that leaving never counts as landing again.
+        j.vel = heading_vec(j.heading) * 130.0;
+        j.land_timer = 0.0;
+        self.events.push(Event::WheelsUp { first: !self.launched, full });
+        self.launched = true;
+    }
+
+    fn respawn(&mut self, defs: &Defs) {
+        let Some(pad) = self.nearest_pad(self.jet.pos) else {
+            self.finish(Outcome::Lost);
+            return;
+        };
+        self.fill();
+        let pos = self.pads[pad].pos;
+        let j = &mut self.jet;
+        j.pos = pos;
+        j.heading = angle_of(self.level.size() / 2.0 - pos);
+        j.vel = heading_vec(j.heading) * 150.0;
+        j.turn_vel = 0.0;
+        j.throttle = 1.0;
+        j.land_timer = 0.0;
+        j.shield = defs.jets.flight.spawn_shield;
+        j.state = JetState::Flying;
+        self.events.push(Event::Respawned);
+    }
+
+    fn hurt_player(&mut self, damage: f32, cause: Cause) {
+        if !self.flying() || self.jet.shield > 0.0 {
+            return;
+        }
+        self.jet.hull -= damage;
+        self.events.push(Event::PlayerHit { pos: self.jet.pos, damage });
+        if self.jet.hull <= 0.0 {
+            self.down(cause);
+        }
+    }
+
+    fn down(&mut self, cause: Cause) {
+        if !self.flying() {
+            return;
+        }
+        self.jet.hull = self.jet.hull.max(0.0);
+        self.jet.state = JetState::Down { timer: self.defs.level.timing.respawn };
+        self.jet.vel = Vec2::ZERO;
+        self.jet.burner = false;
+        self.lock = None;
+        self.stats.jets_lost += 1;
+        self.events.push(Event::PlayerDown { cause, pos: self.jet.pos, losses: self.stats.jets_lost });
+    }
+
+    fn check_player(&mut self) {
+        if self.flying() && self.jet.fuel <= 0.0 {
+            self.down(Cause::Fuel);
+        }
+        // Nowhere left to land, but the job is done: the valley is won.
+        if self.primaries_down && self.nearest_pad(self.jet.pos).is_none() {
+            self.finish(Outcome::Won);
+        }
+    }
+
+    fn finish(&mut self, outcome: Outcome) {
+        if self.outcome == Outcome::Playing {
+            self.outcome = outcome;
+            self.events.push(if outcome == Outcome::Won { Event::Won } else { Event::Lost });
+        }
+    }
+
+    // --- the player's weapons ------------------------------------------------
+
+    fn step_weapons(&mut self, defs: &Defs, input: Input) {
+        let w = &defs.weapons;
+        for cd in [&mut self.jet.gun_cd, &mut self.jet.missile_cd, &mut self.jet.bomb_cd] {
+            *cd = (*cd - DT).max(0.0);
+        }
+        if !self.flying() {
+            return;
+        }
+        self.update_lock(defs);
+        let nose = heading_vec(self.jet.heading);
+
+        if input.fire && self.jet.gun_cd <= 0.0 {
+            if self.jet.rounds > 0 {
+                self.jet.rounds -= 1;
+                self.stats.rounds_fired += 1;
+                self.jet.gun_cd += 1.0 / w.cannon.rate;
+                let side = if self.jet.rounds.is_multiple_of(2) { 4.0 } else { -4.0 };
+                let a = self.jet.heading + self.rng.signed() * w.cannon.spread.to_radians();
+                let pos = self.jet.pos + nose * 14.0 + nose.perp() * side;
+                self.bullets.push(Bullet {
+                    pos,
+                    vel: heading_vec(a) * w.cannon.speed,
+                    life: w.cannon.life,
+                    damage: w.cannon.damage,
+                    cause: None,
+                });
+                self.events.push(Event::CannonFired { pos });
+            } else if !self.prev.fire {
+                self.events.push(Event::EmptyClick);
+            }
+        }
+
+        if input.missile && self.jet.missile_cd <= 0.0 {
+            match self.lock {
+                Some((target, full)) if full >= 1.0 && self.jet.missiles > 0 => {
+                    self.jet.missiles -= 1;
+                    self.jet.missile_cd = w.missile.cooldown;
+                    let pos = self.jet.pos + nose * 12.0;
+                    self.missiles.push(Missile {
+                        pos,
+                        vel: nose * w.missile.speed,
+                        heading: self.jet.heading,
+                        life: w.missile.life,
+                        target,
+                    });
+                    self.events.push(Event::MissileFired { pos });
+                }
+                _ if !self.prev.missile => self.events.push(Event::EmptyClick),
+                _ => {}
+            }
+        }
+
+        if input.bomb && self.jet.bomb_cd <= 0.0 {
+            if self.jet.bombs > 0 {
+                self.jet.bombs -= 1;
+                self.jet.bomb_cd = w.bomb.cooldown;
+                self.bombs.push(Bomb {
+                    pos: self.jet.pos,
+                    vel: self.jet.vel * w.bomb.carry,
+                    timer: w.bomb.fall_time,
+                    hostile: false,
+                });
+                self.events.push(Event::BombDropped);
+                if self.jet.bombs == 0 {
+                    self.events.push(Event::OutOfBombs);
+                }
+            } else if !self.prev.bomb {
+                self.events.push(Event::EmptyClick);
+            }
+        }
+    }
+
+    fn update_lock(&mut self, defs: &Defs) {
+        let m = &defs.weapons.missile;
+        let half = (m.cone / 2.0).to_radians();
+        let (pos, heading) = (self.jet.pos, self.jet.heading);
+        let nearest = self
+            .planes
+            .iter()
+            .filter(|p| p.pos.distance(pos) < m.range && angle_diff(heading, angle_of(p.pos - pos)).abs() < half)
+            .min_by(|a, b| a.pos.distance_squared(pos).total_cmp(&b.pos.distance_squared(pos)))
+            .map(|p| p.id);
+        self.lock = nearest.filter(|_| self.jet.missiles > 0).map(|id| {
+            let had = self.lock.filter(|l| l.0 == id).map_or(0.0, |l| l.1);
+            let now = (had + DT / m.lock_time).min(1.0);
+            if had < 1.0 && now >= 1.0 {
+                self.events.push(Event::LockAcquired);
+            }
+            (id, now)
+        });
+    }
+
+    // --- enemies -------------------------------------------------------------
+
+    fn spawn_plane(&mut self, defs: &Defs, kind: Kind, bay: usize) -> u32 {
+        let pos = self.sites[bay].pos;
+        let id = self.next_id;
+        self.next_id += 1;
+        let heading = PI + self.rng.signed() * 0.5;
+        let (hull, speed) = match kind {
+            Kind::Mule => (defs.enemies.mule.hull, defs.enemies.mule.speed),
+            _ => (defs.enemies.dart.hull, defs.enemies.dart.speed),
+        };
+        self.planes.push(Plane {
+            id,
+            kind,
+            pos,
+            vel: heading_vec(heading) * speed,
+            heading,
+            hull,
+            bay,
+            ai: Ai::Patrol,
+            target_pad: None,
+            start: pos,
+            bombs: defs.enemies.mule.bombs,
+            burst: 0,
+            gun_cd: 0.5,
+            crossed: false,
+            warned: false,
+        });
+        id
+    }
+
+    /// Seconds between Dart launches from one bay.
+    pub fn dart_interval(&self) -> f32 {
+        let slow = if self.convoy == Convoy::Destroyed { self.defs.level.score.convoy_dart_slowdown } else { 1.0 };
+        self.defs.enemies.bay.dart_every * slow
+    }
+
+    fn step_spawns(&mut self, defs: &Defs) {
+        if !self.launched || self.primaries_down {
+            return;
+        }
+        let cap = defs.level.dart_cap.iter().filter(|c| self.clock >= c.from).map(|c| c.max).next_back().unwrap_or(0);
+        let mut launched = false;
+        for i in 0..self.sites.len() {
+            if self.sites[i].kind != Kind::Bay || !self.sites[i].alive() {
+                continue;
+            }
+            self.sites[i].cd -= DT;
+            self.sites[i].mule_cd -= DT;
+            if self.sites[i].cd <= 0.0 {
+                let mine = self.planes.iter().filter(|p| p.kind == Kind::Dart && p.bay == i).count();
+                if mine < cap {
+                    self.spawn_plane(defs, Kind::Dart, i);
+                    self.sites[i].cd = self.dart_interval();
+                    launched = true;
+                } else {
+                    // Full, so look again shortly. `sweep` restarts the clock on a loss.
+                    self.sites[i].cd = 0.25;
+                }
+            }
+            if self.sites[i].mule_cd <= 0.0 {
+                self.sites[i].mule_cd += defs.enemies.bay.mule_every;
+                let id = self.spawn_plane(defs, Kind::Mule, i);
+                self.events.push(Event::MuleLaunched { id });
+            }
+        }
+        if launched {
+            self.events.push(Event::DartsLaunched);
+        }
+
+        if self.convoy == Convoy::Pending && self.clock >= defs.level.timing.convoy {
+            self.convoy = Convoy::Rolling;
+            let route = &self.level.routes["convoy"];
+            for i in 0..4 {
+                let along = -(i as f32) * defs.enemies.truck.spacing;
+                let (pos, d) = route.at(along);
+                self.vehicles.push(Vehicle {
+                    kind: Kind::Truck,
+                    route: "convoy".into(),
+                    along,
+                    dir: 1.0,
+                    pos: pos + d * along,
+                    vel: Vec2::ZERO,
+                    heading: angle_of(d),
+                    hull: defs.enemies.truck.hull,
+                    gun_cd: 0.0,
+                });
+            }
+            self.events.push(Event::ConvoyArrived);
+        }
+    }
+
+    fn step_planes(&mut self, defs: &Defs) {
+        let mut planes = std::mem::take(&mut self.planes);
+        let spots: Vec<(u32, Vec2)> = planes.iter().map(|p| (p.id, p.pos)).collect();
+        for p in &mut planes {
+            match p.kind {
+                Kind::Mule => self.fly_mule(defs, p),
+                _ => self.fly_dart(defs, p, &spots),
+            }
+            p.pos += p.vel * DT;
+            if !p.crossed && p.pos.x < self.level.river_x(p.pos.y) {
+                p.crossed = true;
+                if p.kind == Kind::Dart {
+                    self.events.push(Event::RiverCrossed);
+                }
+            }
+        }
+        // Retreating planes leave by the edge of the map.
+        let size = self.level.size();
+        let retreat = self.primaries_down;
+        planes.retain(|p| !(p.pos.x > size.x + 60.0 && (retreat || p.kind == Kind::Mule)));
+        self.planes = planes;
+    }
+
+    fn fly_dart(&mut self, defs: &Defs, p: &mut Plane, spots: &[(u32, Vec2)]) {
+        let d = &defs.enemies.dart;
+        let to = self.jet.pos - p.pos;
+        let dist = to.length();
+        let sees = self.flying() && !self.primaries_down && (self.mast_up() || dist < d.sight);
+        p.gun_cd -= DT;
+
+        if !sees {
+            p.ai = Ai::Patrol;
+        } else if p.ai == Ai::Patrol {
+            p.ai = Ai::Attack { time: 0.0 };
+        }
+        let mut want = match &mut p.ai {
+            Ai::Patrol if self.primaries_down => 0.0,
+            Ai::Patrol => {
+                // Orbit the bay it came from.
+                let out = p.pos - p.start;
+                let r = out.length();
+                angle_of(out) + PI / 2.0 + ((r - 240.0) / 160.0).clamp(-1.2, 1.2)
+            }
+            Ai::Attack { time } => {
+                if dist < d.gun_range * 1.2 {
+                    *time += DT;
+                }
+                let lead = self.jet.pos + self.jet.vel * (dist / d.bullet_speed).min(0.8);
+                let aim = angle_of(lead - p.pos);
+                if *time > d.attack_time || dist < 46.0 {
+                    let dir = self.rng.signed().signum();
+                    p.ai = Ai::Break { time: d.break_time, dir };
+                } else if dist < d.gun_range && p.gun_cd <= 0.0 && angle_diff(p.heading, aim).abs() < 0.2 {
+                    if p.burst == 0 {
+                        p.burst = d.burst;
+                    }
+                    p.burst -= 1;
+                    p.gun_cd = if p.burst == 0 { d.reload } else { d.burst_gap };
+                    let a = p.heading + self.rng.signed() * 0.07;
+                    let pos = p.pos + heading_vec(p.heading) * 10.0;
+                    self.enemy_shot(pos, a, d.bullet_speed, d.gun_range * 1.15, d.damage, Cause::Gunfire);
+                    self.events.push(Event::EnemyFired { pos });
+                }
+                aim
+            }
+            Ai::Break { time, dir } => {
+                *time -= DT;
+                let away = angle_of(-to) + *dir * 0.7;
+                if *time <= 0.0 {
+                    p.ai = Ai::Attack { time: 0.0 };
+                }
+                away
+            }
+        };
+        // Keep the flight from stacking into one dot.
+        for &(id, at) in spots {
+            let gap = p.pos - at;
+            if id != p.id && gap.length_squared() < 40.0 * 40.0 {
+                want += angle_diff(p.heading, angle_of(gap)).clamp(-0.5, 0.5);
+            }
+        }
+        p.heading = turn_towards(p.heading, want, d.turn_rate.to_radians() * DT);
+        p.vel = heading_vec(p.heading) * d.speed;
+    }
+
+    fn fly_mule(&mut self, defs: &Defs, p: &mut Plane) {
+        let d = &defs.enemies.mule;
+        p.gun_cd -= DT;
+        p.target_pad = if p.bombs > 0 && !self.primaries_down { self.nearest_pad(p.pos) } else { None };
+        let want = match p.target_pad {
+            Some(i) => {
+                let pad = self.pads[i].pos;
+                let dist = pad.distance(p.pos);
+                if dist < d.warn_range && !p.warned {
+                    p.warned = true;
+                    self.events.push(Event::MuleNearPad { id: p.id, pad: i });
+                }
+                if dist < 50.0 && p.gun_cd <= 0.0 {
+                    p.bombs -= 1;
+                    p.gun_cd = d.bomb_gap;
+                    self.bombs.push(Bomb { pos: p.pos, vel: p.vel * 0.5, timer: 0.8, hostile: true });
+                }
+                angle_of(pad - p.pos)
+            }
+            None => 0.0,
+        };
+        p.heading = turn_towards(p.heading, want, d.turn_rate.to_radians() * DT);
+        p.vel = heading_vec(p.heading) * d.speed;
+    }
+
+    fn enemy_shot(&mut self, pos: Vec2, angle: f32, speed: f32, range: f32, damage: f32, cause: Cause) {
+        self.bullets.push(Bullet {
+            pos,
+            vel: heading_vec(angle) * speed,
+            life: range / speed,
+            damage,
+            cause: Some(cause),
+        });
+    }
+
+    fn step_vehicles(&mut self, defs: &Defs) {
+        let level = self.level.clone();
+        let mut vehicles = std::mem::take(&mut self.vehicles);
+        let mut escaped = false;
+        for v in &mut vehicles {
+            let route: &Route = &level.routes[&v.route];
+            let speed = if v.kind == Kind::Truck { defs.enemies.truck.speed } else { defs.enemies.buggy.speed };
+            v.along += v.dir * speed * DT;
+            if v.kind == Kind::Truck {
+                escaped |= v.along >= route.length;
+            } else if v.along <= 0.0 || v.along >= route.length {
+                v.along = v.along.clamp(0.0, route.length);
+                v.dir = -v.dir;
+            }
+            let (pos, dir) = route.at(v.along);
+            // Trucks still waiting their turn queue up beyond the map edge.
+            v.pos = pos + dir * v.along.min(0.0);
+            v.vel = dir * v.dir * speed;
+            v.heading = angle_of(v.vel);
+
+            let b = &defs.enemies.buggy;
+            v.gun_cd -= DT;
+            if v.kind == Kind::Buggy && v.gun_cd <= 0.0 && self.flying() && !self.primaries_down {
+                let to = self.jet.pos - v.pos;
+                if to.length() < b.gun_range {
+                    v.gun_cd = b.reload;
+                    let lead = to + self.jet.vel * (to.length() / b.bullet_speed) * 0.7;
+                    let a = angle_of(lead) + self.rng.signed() * 0.16;
+                    self.enemy_shot(v.pos, a, b.bullet_speed, b.gun_range * 1.3, b.damage, Cause::Gunfire);
+                    self.events.push(Event::EnemyFired { pos: v.pos });
+                }
+            }
+        }
+        if escaped && self.convoy == Convoy::Rolling {
+            self.convoy = Convoy::Escaped;
+            self.events.push(Event::ConvoyEscaped);
+            vehicles.retain(|v| v.kind != Kind::Truck);
+        }
+        self.vehicles = vehicles;
+    }
+
+    fn step_flak(&mut self, defs: &Defs) {
+        let f = &defs.enemies.flak;
+        for i in 0..self.sites.len() {
+            let s = &mut self.sites[i];
+            if s.kind != Kind::Flak || !s.alive() {
+                continue;
+            }
+            s.cd -= DT;
+            let to = self.jet.pos - s.pos;
+            if self.jet.state != JetState::Flying || self.primaries_down || to.length() > f.range {
+                continue;
+            }
+            let want = angle_of(to + self.jet.vel * (to.length() / f.bullet_speed) * 0.5);
+            s.aim = turn_towards(s.aim, want, f.traverse.to_radians() * DT);
+            if s.cd <= 0.0 && angle_diff(s.aim, want).abs() < 0.3 {
+                s.cd = f.reload;
+                let (pos, aim) = (s.pos, s.aim);
+                for k in 0..f.shots {
+                    let t = k as f32 / (f.shots - 1).max(1) as f32 - 0.5;
+                    let a = aim + t * f.spread.to_radians();
+                    self.enemy_shot(pos + heading_vec(a) * 14.0, a, f.bullet_speed, f.range, f.damage, Cause::Flak);
+                }
+                self.events.push(Event::FlakFired { pos });
+            }
+        }
+    }
+
+    // --- things in the air ---------------------------------------------------
+
+    fn step_bullets(&mut self, defs: &Defs) {
+        let mut bullets = std::mem::take(&mut self.bullets);
+        bullets.retain_mut(|b| {
+            b.pos += b.vel * DT;
+            b.life -= DT;
+            if b.life <= 0.0 {
+                return false;
+            }
+            match b.cause {
+                Some(cause) => {
+                    if self.flying() && b.pos.distance(self.jet.pos) < defs.jets.flight.radius + 2.0 {
+                        self.hurt_player(b.damage, cause);
+                        return false;
+                    }
+                    true
+                }
+                None => !self.bullet_hits(defs, b),
+            }
+        });
+        self.bullets = bullets;
+        self.sweep(defs);
+    }
+
+    fn bullet_hits(&mut self, defs: &Defs, b: &Bullet) -> bool {
+        let e = &defs.enemies;
+        let ground = b.damage * defs.weapons.cannon.ground_factor;
+        let hit = if let Some(p) = self.planes.iter_mut().find(|p| p.pos.distance(b.pos) < plane_radius(defs, p.kind)) {
+            p.hull -= b.damage;
+            true
+        } else if let Some(v) = self.vehicles.iter_mut().find(|v| v.pos.distance(b.pos) < vehicle_radius(defs, v.kind))
+        {
+            v.hull -= ground;
+            true
+        } else if let Some(s) = self.sites.iter_mut().find(|s| {
+            s.alive()
+                && s.pos.distance(b.pos)
+                    < match s.kind {
+                        Kind::Bay => e.bay.radius,
+                        Kind::Mast => e.mast.radius,
+                        _ => e.flak.radius,
+                    }
+        }) {
+            s.hull -= ground;
+            let (kind, pos, dead) = (s.kind, s.pos, s.hull <= 0.0);
+            if dead {
+                self.site_destroyed(defs, kind, pos);
+            }
+            true
+        } else {
+            false
+        };
+        if hit {
+            self.events.push(Event::Hit { pos: b.pos });
+        }
+        hit
+    }
+
+    fn step_missiles(&mut self, defs: &Defs) {
+        let m = &defs.weapons.missile;
+        let mut missiles = std::mem::take(&mut self.missiles);
+        missiles.retain_mut(|s| {
+            s.life -= DT;
+            if let Some(t) = self.planes.iter().find(|p| p.id == s.target) {
+                s.heading = turn_towards(s.heading, angle_of(t.pos - s.pos), m.turn_rate.to_radians() * DT);
+            }
+            s.vel = heading_vec(s.heading) * m.speed;
+            s.pos += s.vel * DT;
+            if let Some(p) = self.planes.iter_mut().find(|p| p.pos.distance(s.pos) < plane_radius(defs, p.kind) + 5.0) {
+                p.hull -= m.damage;
+                self.events.push(Event::MissileHit { pos: s.pos });
+                return false;
+            }
+            s.life > 0.0
+        });
+        self.missiles = missiles;
+        self.sweep(defs);
+    }
+
+    fn step_bombs(&mut self, defs: &Defs) {
+        let w = &defs.weapons.bomb;
+        let mut bombs = std::mem::take(&mut self.bombs);
+        bombs.retain_mut(|b| {
+            b.pos += b.vel * DT;
+            b.timer -= DT;
+            if b.timer > 0.0 {
+                return true;
+            }
+            self.events.push(Event::BombHit { pos: b.pos });
+            if b.hostile {
+                self.bomb_pads(defs, b.pos);
+            } else {
+                for v in &mut self.vehicles {
+                    if v.pos.distance(b.pos) < w.blast + vehicle_radius(defs, v.kind) {
+                        v.hull -= w.damage;
+                    }
+                }
+                for i in 0..self.sites.len() {
+                    let s = &mut self.sites[i];
+                    let r = match s.kind {
+                        Kind::Bay => defs.enemies.bay.radius,
+                        _ => 0.0,
+                    };
+                    if s.alive() && s.pos.distance(b.pos) < w.blast + r {
+                        s.hull -= w.damage;
+                        let (kind, pos, dead) = (s.kind, s.pos, s.hull <= 0.0);
+                        if dead {
+                            self.site_destroyed(defs, kind, pos);
+                        }
+                    }
+                }
+            }
+            false
+        });
+        self.bombs = bombs;
+        self.sweep(defs);
+    }
+
+    fn step_collisions(&mut self, defs: &Defs) {
+        if !self.flying() || self.jet.shield > 0.0 {
+            return;
+        }
+        let (pos, r) = (self.jet.pos, defs.jets.flight.radius);
+        let ram = defs.jets.flight.ram_damage;
+        if let Some(p) = self.planes.iter_mut().find(|p| p.pos.distance(pos) < r + plane_radius(defs, p.kind) * 0.8) {
+            p.hull -= ram;
+            self.hurt_player(ram, Cause::Collision);
+            // Long enough to fly clear of a Mule before it can bite again.
+            self.jet.shield = self.jet.shield.max(0.6);
+        }
+        self.sweep(defs);
+    }
+
+    /// Removes and scores whatever has run out of hull.
+    fn sweep(&mut self, defs: &Defs) {
+        let e = &defs.enemies;
+        let interval = self.dart_interval();
+        let (stats, events) = (&mut self.stats, &mut self.events);
+        let mut killed = |kind, pos| {
+            stats.kills += 1;
+            stats.kill_points += match kind {
+                Kind::Dart => e.dart.score,
+                Kind::Mule => e.mule.score,
+                Kind::Truck => e.truck.score,
+                _ => e.buggy.score,
+            };
+            events.push(Event::Destroyed { kind, pos });
+        };
+        let sites = &mut self.sites;
+        self.planes.retain(|p| {
+            if p.hull <= 0.0 {
+                killed(p.kind, p.pos);
+                // A lost Dart is replaced a full interval later, never instantly.
+                if p.kind == Kind::Dart {
+                    sites[p.bay].cd = sites[p.bay].cd.max(interval);
+                }
+            }
+            p.hull > 0.0
+        });
+        self.vehicles.retain(|v| {
+            if v.hull <= 0.0 {
+                killed(v.kind, v.pos);
+            }
+            v.hull > 0.0
+        });
+        if self.convoy == Convoy::Rolling && !self.vehicles.iter().any(|v| v.kind == Kind::Truck) {
+            self.convoy = Convoy::Destroyed;
+            self.stats.objective_points += defs.level.score.convoy;
+            self.events.push(Event::ConvoyDestroyed);
+        }
+    }
+
+    fn site_destroyed(&mut self, defs: &Defs, kind: Kind, pos: Vec2) {
+        self.stats.kills += 1;
+        match kind {
+            Kind::Bay => self.stats.objective_points += defs.level.score.bay,
+            Kind::Mast => self.stats.objective_points += defs.level.score.mast,
+            _ => self.stats.kill_points += defs.enemies.flak.score,
+        }
+        self.events.push(Event::Destroyed { kind, pos });
+        if kind == Kind::Flak && self.alive_count(Kind::Flak) == 0 {
+            self.forward_timer = Some(defs.level.timing.forward_pad_delay);
+        }
+        if !self.primaries_down && !self.sites.iter().any(|s| s.primary() && s.alive()) {
+            self.primaries_down = true;
+            self.events.push(Event::PrimariesDestroyed);
+        }
+    }
+
+    // --- pads ----------------------------------------------------------------
+
+    fn step_pads(&mut self) {
+        if let Some(t) = &mut self.forward_timer {
+            *t -= DT;
+            if *t <= 0.0 {
+                self.forward_timer = None;
+                if let Some(p) = self.pads.iter_mut().find(|p| p.forward && p.state == PadState::Closed) {
+                    p.state = PadState::Open;
+                    self.events.push(Event::ForwardPadOpened);
+                }
+            }
+        }
+    }
+
+    fn bomb_pads(&mut self, defs: &Defs, pos: Vec2) {
+        for i in 0..self.pads.len() {
+            let p = &mut self.pads[i];
+            if p.state != PadState::Open || p.pos.distance(pos) > defs.level.pads.radius {
+                continue;
+            }
+            p.hull -= defs.enemies.mule.bomb_damage;
+            if p.hull > 0.0 {
+                self.events.push(Event::PadHit { pad: i });
+                continue;
+            }
+            p.hull = 0.0;
+            p.state = PadState::Lost;
+            self.stats.pads_lost += 1;
+            self.events.push(Event::PadLost { pad: i });
+            // A jet parked there scrambles with whatever it has on board.
+            if self.jet.state == (JetState::Landed { pad: i }) {
+                self.take_off();
+            }
+        }
+    }
+
+    // --- score ---------------------------------------------------------------
+
+    pub fn score(&self) -> ScoreSheet {
+        let s = &self.defs.level.score;
+        let won = self.outcome == Outcome::Won;
+        let under = if won { (self.defs.level.par_time - self.clock).max(0.0) as i32 } else { 0 };
+        let pads = if won && self.stats.pads_lost == 0 { s.no_pad_lost } else { 0 };
+        let rows = vec![
+            ("Kills", self.stats.kill_points),
+            ("Objectives", self.stats.objective_points),
+            ("No pad lost", pads),
+            ("Time bonus", under * s.per_second_under_par),
+            ("Jets lost", s.jet_lost * self.stats.jets_lost as i32),
+        ];
+        let total = rows.iter().map(|r| r.1).sum();
+        let r = &self.defs.level.ranks;
+        let rank = [('S', r.S), ('A', r.A), ('B', r.B), ('C', r.C)]
+            .into_iter()
+            .find(|&(_, min)| total >= min)
+            .map_or('D', |x| x.0);
+        ScoreSheet { rows, total, rank }
+    }
+}
+
+pub fn plane_radius(defs: &Defs, kind: Kind) -> f32 {
+    if kind == Kind::Mule { defs.enemies.mule.radius } else { defs.enemies.dart.radius }
+}
+
+fn vehicle_radius(defs: &Defs, kind: Kind) -> f32 {
+    if kind == Kind::Truck { defs.enemies.truck.radius } else { defs.enemies.buggy.radius }
+}

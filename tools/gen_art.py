@@ -1,0 +1,678 @@
+#!/usr/bin/env python3
+"""Draws the PLACEHOLDER pixel art. Deterministic: same script, same pixels.
+
+Every file it writes can be replaced by a Solstice sprite of the same name.
+Units are drawn once, nose up; the game makes the 32 headings itself.
+
+    python3 tools/gen_art.py            # everything
+    python3 tools/gen_art.py kestrel    # just one sprite
+"""
+import math
+import random
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).parent))
+from palette import RGB, rgba  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent / "assets"
+SPRITES = {}
+
+
+def sprite(fn):
+    SPRITES[fn.__name__] = fn
+    return fn
+
+
+def canvas(w=32, h=None):
+    im = Image.new("RGBA", (w, h or w), (0, 0, 0, 0))
+    return im, ImageDraw.Draw(im)
+
+
+def mirror(im):
+    """Copy the left half onto the right, so units are perfectly symmetrical."""
+    a = np.array(im)
+    w = a.shape[1]
+    a[:, w // 2:] = a[:, :w // 2][:, ::-1]
+    return Image.fromarray(a)
+
+
+def outline(im, colour="ink"):
+    a = np.array(im)
+    solid = a[..., 3] > 0
+    p = np.pad(solid, 1)
+    near = p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:]
+    a[near & ~solid] = rgba(colour)
+    return Image.fromarray(a)
+
+
+def poly(d, pts, c):
+    d.polygon(pts, fill=rgba(c))
+
+
+def rect(d, x0, y0, x1, y1, c):
+    d.rectangle((x0, y0, x1, y1), fill=rgba(c))
+
+
+# --- aircraft (nose up) ------------------------------------------------------
+
+@sprite
+def kestrel():
+    im, d = canvas()
+    poly(d, [(14, 12), (3, 21), (3, 23), (14, 21)], "silver")      # wing
+    poly(d, [(3, 21), (3, 23), (8, 22), (8, 18)], "blue")          # wing tip
+    d.line([(14, 12), (4, 20)], fill=rgba("white"))
+    poly(d, [(14, 23), (9, 28), (9, 29), (14, 27)], "grey")        # tail
+    poly(d, [(15, 1), (13, 7), (12, 14), (12, 25), (14, 29), (15, 29)], "white")
+    rect(d, 12, 15, 12, 25, "grey")
+    rect(d, 14, 8, 15, 13, "blue")                                 # canopy
+    rect(d, 14, 8, 14, 9, "ice")
+    rect(d, 14, 17, 15, 24, "silver")
+    rect(d, 13, 28, 15, 29, "steel")
+    return outline(mirror(im))
+
+
+@sprite
+def bulwark():
+    im, d = canvas()
+    rect(d, 1, 13, 14, 18, "grey")                                 # broad straight wing
+    rect(d, 1, 13, 14, 13, "white")
+    rect(d, 1, 13, 3, 18, "blue")
+    rect(d, 5, 17, 6, 20, "slate")                                 # bomb racks
+    rect(d, 9, 17, 10, 20, "slate")
+    rect(d, 7, 26, 14, 28, "grey")
+    rect(d, 7, 26, 7, 28, "blue")
+    poly(d, [(14, 2), (11, 6), (11, 27), (15, 29), (15, 2)], "silver")
+    rect(d, 11, 7, 11, 26, "steel")
+    rect(d, 9, 19, 11, 25, "steel")                                # engine pods
+    rect(d, 9, 19, 9, 24, "silver")
+    rect(d, 13, 6, 15, 10, "navy")
+    rect(d, 14, 6, 14, 8, "sky")
+    rect(d, 14, 14, 15, 23, "white")
+    return outline(mirror(im))
+
+
+@sprite
+def dart():
+    im, d = canvas(24)
+    poly(d, [(11, 1), (2, 19), (2, 21), (8, 18), (11, 21)], "orange")
+    poly(d, [(11, 1), (8, 9), (8, 17), (11, 19)], "yellow")
+    d.line([(9, 5), (2, 19)], fill=rgba("red"))
+    rect(d, 10, 6, 11, 9, "blood")
+    rect(d, 10, 20, 11, 21, "red")
+    return outline(mirror(im))
+
+
+@sprite
+def mule():
+    im, d = canvas(48)
+    poly(d, [(22, 14), (2, 22), (2, 26), (22, 27)], "orange")
+    d.line([(22, 14), (2, 22)], fill=rgba("yellow"))
+    d.line([(22, 27), (2, 26)], fill=rgba("blood"))
+    for x in (7, 14):
+        rect(d, x, 17, x + 3, 25, "blood")
+        rect(d, x, 17, x + 3, 18, "ink")
+    rect(d, 12, 38, 22, 41, "orange")
+    rect(d, 12, 41, 22, 41, "blood")
+    poly(d, [(23, 4), (19, 9), (18, 34), (22, 43), (23, 43)], "red")
+    rect(d, 18, 12, 18, 33, "blood")
+    rect(d, 21, 8, 23, 11, "ink")
+    rect(d, 21, 15, 23, 35, "orange")
+    rect(d, 22, 18, 23, 20, "yellow")
+    return outline(mirror(im))
+
+
+# --- ground units ------------------------------------------------------------
+
+@sprite
+def buggy():
+    im, d = canvas(20)
+    for y in (3, 12):
+        rect(d, 4, y, 5, y + 3, "ink")
+    rect(d, 6, 2, 9, 16, "red")
+    rect(d, 6, 2, 6, 16, "blood")
+    rect(d, 8, 4, 9, 7, "orange")
+    rect(d, 7, 9, 9, 12, "plum")
+    rect(d, 9, 5, 9, 10, "yellow")
+    return outline(mirror(im))
+
+
+@sprite
+def truck():
+    im, d = canvas(26)
+    for y in (4, 13, 18):
+        rect(d, 6, y, 7, y + 3, "ink")
+    rect(d, 8, 2, 12, 7, "red")
+    rect(d, 9, 3, 12, 4, "plum")
+    rect(d, 8, 9, 12, 23, "orange")
+    rect(d, 8, 9, 8, 23, "blood")
+    rect(d, 10, 9, 11, 23, "yellow")
+    rect(d, 8, 15, 12, 16, "blood")
+    return outline(mirror(im))
+
+
+@sprite
+def flak_base():
+    im, d = canvas()
+    d.ellipse((2, 2, 29, 29), fill=rgba("soil"))
+    for i in range(14):
+        a = i * math.tau / 14
+        x, y = 15.5 + 12 * math.cos(a), 15.5 + 12 * math.sin(a)
+        d.ellipse((x - 3, y - 2, x + 3, y + 2), fill=rgba("sand"))
+        d.point((round(x), round(y + 2)), fill=rgba("soil"))
+    d.ellipse((6, 6, 25, 25), fill=rgba("loam"))
+    d.ellipse((9, 9, 22, 22), fill=rgba("blood"))
+    return outline(im)
+
+
+@sprite
+def flak_gun():
+    im, d = canvas()
+    rect(d, 12, 2, 13, 15, "slate")
+    rect(d, 12, 2, 13, 3, "yellow")
+    rect(d, 10, 12, 15, 21, "red")
+    rect(d, 10, 12, 10, 21, "orange")
+    rect(d, 13, 15, 15, 18, "plum")
+    return outline(mirror(im))
+
+
+# --- sites -------------------------------------------------------------------
+
+@sprite
+def bay():
+    im, d = canvas(64)
+    rect(d, 4, 6, 31, 59, "wine")
+    rect(d, 4, 6, 31, 8, "red")
+    rect(d, 4, 6, 6, 59, "red")
+    rect(d, 10, 12, 31, 53, "ink")                                 # open launch shaft
+    for y in range(14, 53, 6):
+        rect(d, 12, y, 31, y + 1, "plum")
+    for y in range(10, 58, 8):
+        rect(d, 7, y, 9, y + 3, "yellow")
+    rect(d, 28, 16, 31, 50, "violet")
+    rect(d, 30, 16, 31, 50, "orchid")
+    rect(d, 4, 56, 31, 59, "blood")
+    rect(d, 0, 26, 3, 38, "crag")
+    im = mirror(im)
+    im.alpha_composite(dart(), (20, 22))
+    return outline(im)
+
+
+@sprite
+def mast():
+    im, d = canvas(48)
+    d.ellipse((7, 7, 40, 40), fill=rgba("crag"))
+    d.ellipse((10, 10, 37, 37), fill=rgba("wine"))
+    for a in (45, 135, 225, 315):
+        r = math.radians(a)
+        d.line([(24, 24), (24 + 21 * math.cos(r), 24 + 21 * math.sin(r))], fill=rgba("grey"), width=2)
+    d.ellipse((17, 17, 30, 30), fill=rgba("violet"))
+    d.ellipse((20, 20, 27, 27), fill=rgba("orchid"))
+    rect(d, 23, 23, 24, 24, "white")
+    return outline(im)
+
+
+@sprite
+def mast_dish():
+    im, d = canvas(48)
+    d.pieslice((8, 6, 39, 37), 200, 340, fill=rgba("orchid"))
+    d.pieslice((12, 11, 35, 34), 200, 340, fill=rgba("violet"))
+    rect(d, 23, 10, 24, 24, "yellow")
+    return outline(im)
+
+
+@sprite
+def pad():
+    im, d = canvas(96)
+    rect(d, 6, 6, 89, 89, "slate")
+    rect(d, 9, 9, 86, 86, "steel")
+    for x in range(9, 87, 13):
+        d.line([(x, 9), (x, 86)], fill=rgba("slate"))
+        d.line([(9, x), (86, x)], fill=rgba("slate"))
+    d.ellipse((17, 17, 78, 78), outline=rgba("ice"), width=3)
+    rect(d, 34, 32, 38, 63, "white")
+    rect(d, 57, 32, 61, 63, "white")
+    rect(d, 34, 45, 61, 49, "white")
+    for x, y in ((6, 6), (82, 6), (6, 82), (82, 82)):
+        rect(d, x, y, x + 7, y + 7, "blue")
+        rect(d, x + 2, y + 2, x + 5, y + 5, "ice")
+    return outline(im)
+
+
+@sprite
+def pad_forward():
+    """A tarp and a drum stencilled VARN."""
+    im, d = canvas(96)
+    poly(d, [(10, 14), (84, 8), (88, 82), (14, 88)], "navy")
+    poly(d, [(14, 17), (81, 12), (84, 79), (18, 84)], "blue")
+    for i in range(1, 5):
+        d.line([(14 + i, 17 + 13 * i), (81 + i // 2, 12 + 13 * i)], fill=rgba("navy"))
+    d.ellipse((22, 20, 75, 73), outline=rgba("ice"), width=3)
+    for (x, y) in ((8, 12), (82, 6), (86, 80), (12, 86)):
+        rect(d, x, y, x + 3, y + 3, "sand")
+    d.ellipse((72, 66, 89, 83), fill=rgba("sky"))
+    d.ellipse((75, 69, 86, 80), fill=rgba("ice"))
+    rect(d, 77, 73, 84, 75, "navy")
+    return outline(im)
+
+
+@sprite
+def pad_closed():
+    im, d = canvas(96)
+    for i in range(0, 72, 12):
+        for a, b in (((12 + i, 12), (17 + i, 12)), ((12 + i, 83), (17 + i, 83)),
+                     ((12, 12 + i), (12, 17 + i)), ((83, 12 + i), (83, 17 + i))):
+            d.line([a, b], fill=rgba("ice"), width=2)
+    return im
+
+
+@sprite
+def hangar():
+    im, d = canvas(64)
+    rect(d, 4, 10, 59, 55, "steel")
+    for i, c in enumerate(("blue", "sky", "ice", "sky", "blue", "navy")):
+        rect(d, 4, 10 + i * 8, 59, 17 + i * 8, c)
+    for x in range(10, 60, 10):
+        d.line([(x, 10), (x, 55)], fill=rgba("navy"))
+    rect(d, 4, 10, 6, 55, "white")
+    return outline(im)
+
+
+def rubble(size, seed, colours, r):
+    rng = random.Random(seed)
+    im, d = canvas(size)
+    c = size / 2
+    for _ in range(int(size * 2.4)):
+        a, q = rng.random() * math.tau, r * math.sqrt(rng.random())
+        x, y = c + q * math.cos(a), c + q * math.sin(a)
+        s = rng.randint(1, max(2, size // 14))
+        col = rng.choice(colours if q < r * .75 else ["ink", "crag"])
+        if rng.random() < .5:
+            rect(d, x - s, y - 1, x + s, y + 1, col)
+        else:
+            poly(d, [(x - s, y), (x, y - s), (x + s, y + s)], col)
+    return outline(im)
+
+
+@sprite
+def rubble_bay():
+    return rubble(64, 1, ["ink", "plum", "wine", "crag", "blood", "steel"], 28)
+
+
+@sprite
+def rubble_mast():
+    return rubble(48, 2, ["ink", "crag", "steel", "violet", "plum"], 19)
+
+
+@sprite
+def rubble_flak():
+    return rubble(32, 3, ["ink", "loam", "soil", "blood", "crag"], 12)
+
+
+@sprite
+def rubble_pad():
+    return rubble(96, 4, ["ink", "slate", "steel", "navy", "crag"], 42)
+
+
+# --- ordnance ----------------------------------------------------------------
+
+@sprite
+def missile():
+    im, d = canvas(16)
+    rect(d, 7, 2, 7, 12, "white")
+    rect(d, 7, 2, 7, 4, "sky")
+    rect(d, 5, 10, 6, 12, "blue")
+    return outline(mirror(im))
+
+
+@sprite
+def bomb():
+    im, d = canvas(12)
+    rect(d, 4, 2, 5, 8, "steel")
+    rect(d, 5, 2, 5, 6, "silver")
+    rect(d, 3, 8, 5, 9, "blue")
+    return outline(mirror(im))
+
+
+# --- terrain -----------------------------------------------------------------
+# Row n of the tileset is one 16-tile corner set (bit 0 = NW, 1 = NE, 2 = SE,
+# 3 = SW corner is material A). The last row holds full-tile variants.
+
+T = 32
+
+
+def value_noise(seed, cells):
+    rng = np.random.RandomState(seed)
+    g = rng.rand(cells, cells)
+    out = np.zeros((T, T))
+    for y in range(T):
+        for x in range(T):
+            fx, fy = x * cells / T, y * cells / T
+            x0, y0 = int(fx), int(fy)
+            tx, ty = fx - x0, fy - y0
+            tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+            a = g[y0][x0] * (1 - tx) + g[y0][(x0 + 1) % cells] * tx
+            b = g[(y0 + 1) % cells][x0] * (1 - tx) + g[(y0 + 1) % cells][(x0 + 1) % cells] * tx
+            out[y, x] = a * (1 - ty) + b * ty
+    return out
+
+
+def speckle(base, spots, seed):
+    rng = random.Random(seed)
+    im = Image.new("RGBA", (T, T), rgba(base))
+    for colour, n, w in spots:
+        for _ in range(n):
+            x, y = rng.randrange(T), rng.randrange(T)
+            for i in range(w):
+                im.putpixel(((x + i) % T, y), rgba(colour))
+    return im
+
+
+def m_grass(seed=1):
+    return speckle("grass", [("meadow", 16, 2), ("forest", 9, 1), ("meadow", 8, 1)], seed)
+
+
+def m_rock(seed=2):
+    return speckle("rock", [("stone", 13, 3), ("crag", 10, 2), ("stone", 8, 1)], seed)
+
+
+def m_water(seed=3):
+    return speckle("river", [("deep", 9, 6), ("foam", 3, 4)], seed)
+
+
+def m_farm(seed=4):
+    im = Image.new("RGBA", (T, T))
+    for y in range(T):
+        for x in range(T):
+            im.putpixel((x, y), rgba(("straw", "straw", "sand", "soil")[y % 4]))
+    rng = random.Random(seed)
+    for _ in range(14):
+        im.putpixel((rng.randrange(T), rng.randrange(T)), rgba("meadow"))
+    return im
+
+
+def m_forest(seed=5):
+    im = Image.new("RGBA", (T, T), rgba("pine"))
+    rng = random.Random(seed)
+    for i in range(20):
+        x, y, r = rng.randrange(T), rng.randrange(T), rng.randint(3, 5)
+        for dx in range(-r, r + 1):
+            for dy in range(-r, r + 1):
+                if dx * dx + dy * dy <= r * r:
+                    c = "ink" if dy > r * .7 else "grass" if (dx + dy) < -r * .8 else "forest"
+                    if c != "ink":
+                        im.putpixel(((x + dx) % T, (y + dy) % T), rgba(c))
+    return im
+
+
+def m_ridge(seed=6):
+    im = speckle("stone", [("sand", 12, 3), ("rock", 12, 3)], seed)
+    d = ImageDraw.Draw(im)
+    d.line([(4, 20), (12, 14), (18, 18), (27, 9)], fill=rgba("crag"))
+    d.line([(4, 19), (12, 13), (18, 17), (27, 8)], fill=rgba("sand"))
+    return im
+
+
+def m_tarmac(seed=7):
+    return speckle("slate", [("steel", 6, 2), ("ink", 3, 1)], seed)
+
+
+def corner_set(a, b, edge, seed, rough=.42):
+    """16 tiles of material a blended over b along a wobbly, tileable edge."""
+    noise = (value_noise(seed, 4) + value_noise(seed + 50, 8) * .6) / 1.6 - .5
+    out = []
+    aa, bb = np.array(a), np.array(b)
+    for bits in range(16):
+        nw, ne, se, sw = (bits & 1, bits >> 1 & 1, bits >> 2 & 1, bits >> 3 & 1)
+        u = np.linspace(0, 1, T)[None, :]
+        v = np.linspace(0, 1, T)[:, None]
+        f = (nw * (1 - u) + ne * u) * (1 - v) + (sw * (1 - u) + se * u) * v
+        f = f + noise * rough * (4 * f * (1 - f) + .15) * 2
+        m = f > .5
+        if bits == 15:
+            m[:] = True
+        if bits == 0:
+            m[:] = False
+        t = np.where(m[..., None], aa, bb)
+        p = np.pad(m, 1, mode="edge")
+        inner = m & ~(p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:])
+        t[inner] = rgba(edge)
+        out.append(Image.fromarray(t.astype("uint8")))
+    return out
+
+
+def road_set(surface, edge):
+    """16 overlay tiles by connected side: 1 = N, 2 = E, 4 = S, 8 = W."""
+    out = []
+    for bits in range(16):
+        im, d = canvas(T)
+        for grow, c in ((7, edge), (5, surface)):
+            lo, hi = 16 - grow, 15 + grow
+            rect(d, lo, lo, hi, hi, c)
+            if bits & 1:
+                rect(d, lo, 0, hi, 16, c)
+            if bits & 2:
+                rect(d, 16, lo, 31, hi, c)
+            if bits & 4:
+                rect(d, lo, 16, hi, 31, c)
+            if bits & 8:
+                rect(d, 0, lo, 16, hi, c)
+        out.append(im)
+    return out
+
+
+def bridge():
+    im, d = canvas(T)
+    rect(d, 0, 5, 31, 26, "steel")
+    for x in range(0, 32, 8):
+        rect(d, x, 5, x, 26, "slate")
+    rect(d, 0, 4, 31, 6, "silver")
+    rect(d, 0, 25, 31, 27, "crag")
+    for x in range(3, 32, 16):
+        rect(d, x, 15, x + 7, 16, "yellow")
+    return im
+
+
+def tileset():
+    grass, rock = m_grass(), m_rock()
+    clear = Image.new("RGBA", (T, T), (0, 0, 0, 0))
+    rows = [
+        corner_set(m_water(), grass, "sand", 11),
+        corner_set(m_water(), rock, "crag", 12),
+        corner_set(m_forest(), grass, "pine", 13),
+        corner_set(m_farm(), grass, "soil", 14, .1),
+        corner_set(m_ridge(), rock, "crag", 15),
+        corner_set(m_tarmac(), clear, "steel", 16, .02),
+        road_set("sand", "soil"),
+        [m_grass(21), m_grass(22), m_grass(23), m_rock(24), m_rock(25), m_rock(26),
+         m_forest(27), m_forest(28), m_water(29), m_water(30), bridge(), clear, clear, clear, clear, clear],
+    ]
+    # flowers and boulders on the variants
+    for i, c in ((1, "yellow"), (2, "white")):
+        for x, y in ((5, 8), (9, 21), (24, 13), (19, 27)):
+            rows[7][i].putpixel((x, y), rgba(c))
+    for i in (4, 5):
+        d = ImageDraw.Draw(rows[7][i])
+        for x, y in (((8, 9), (22, 20)) if i == 4 else ((14, 16),)):
+            d.ellipse((x - 4, y - 3, x + 4, y + 3), fill=rgba("crag"))
+            d.ellipse((x - 4, y - 4, x + 3, y + 1), fill=rgba("stone"))
+    im = Image.new("RGBA", (T * 16, T * len(rows)), (0, 0, 0, 0))
+    for y, row in enumerate(rows):
+        for x, t in enumerate(row):
+            im.paste(t, (x * T, y * T))
+    return im
+
+
+# --- full-screen scenes (640x360) --------------------------------------------
+
+W, H = 640, 360
+BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16
+
+
+def sky(stops):
+    """Vertical gradient through palette colours, ordered-dithered."""
+    a = np.zeros((H, W, 4), "uint8")
+    span = H / (len(stops) - 1)
+    for y in range(H):
+        i = min(int(y / span), len(stops) - 2)
+        t = y / span - i
+        for x in range(W):
+            a[y, x] = rgba(stops[i + (t > BAYER[y % 4, x % 4])])
+    return Image.fromarray(a)
+
+
+def hills(d, base, amp, seed, colour):
+    rng = random.Random(seed)
+    ph = [rng.random() * 9 for _ in range(3)]
+    pts = [(x, base + amp * (math.sin(x / 97 + ph[0]) + .5 * math.sin(x / 41 + ph[1]) + .2 * math.sin(x / 13 + ph[2])))
+           for x in range(0, W + 8, 4)]
+    poly(d, pts + [(W, H), (0, H)], colour)
+
+
+def side_jet(d, x, y, s=1.0, body="ink", canopy="blue"):
+    """A jet in profile, nose right, standing on y."""
+    p = lambda pts: [(x + a * s, y - b * s) for a, b in pts]
+    d.polygon(p([(0, 26), (8, 50), (20, 50), (30, 32), (92, 34), (112, 28), (134, 21), (112, 15), (30, 13), (4, 17)]), fill=rgba(body))
+    d.polygon(p([(80, 34), (90, 42), (100, 41), (112, 29)]), fill=rgba(canopy))
+    d.polygon(p([(34, 20), (74, 20), (52, 16), (24, 14)]), fill=rgba("slate"))
+    for gx in (40, 104):
+        d.line(p([(gx, 14), (gx, 4)]), fill=rgba(body), width=max(1, int(2 * s)))
+        cx, cy = x + gx * s, y - 4 * s
+        d.ellipse((cx - 4 * s, cy - 4 * s, cx + 4 * s, cy + 4 * s), fill=rgba(body))
+
+
+def scene_title():
+    im = sky(["wine", "blood", "red", "orange", "yellow", "sand"])
+    d = ImageDraw.Draw(im)
+    d.ellipse((408, 156, 512, 260), fill=rgba("sand"))
+    d.ellipse((416, 164, 504, 252), fill=rgba("white"))
+    hills(d, 262, 14, 1, "blood")
+    hills(d, 290, 12, 2, "wine")
+    # the river, catching the light
+    poly(d, [(452, 300), (474, 300), (560, 360), (420, 360)], "orange")
+    poly(d, [(458, 304), (468, 304), (520, 360), (450, 360)], "yellow")
+    hills(d, 326, 8, 5, "plum")
+    # one jet, banking away, with a trail
+    for i in range(210):
+        x, y = 300 + i, 214 - i * .5 - (i / 40) ** 2
+        if BAYER[int(y) % 4, x % 4] < .2 + i / 300:
+            d.line([(x, y), (x, y + 1 + i // 90)], fill=rgba("white"))
+    j = kestrel().resize((64, 64), Image.NEAREST).rotate(-52, Image.NEAREST)
+    im.alpha_composite(j, (486, 52))
+    return im
+
+
+def scene_dusk():
+    im = sky(["ink", "navy", "violet", "red", "orange"])
+    d = ImageDraw.Draw(im)
+    rng = random.Random(4)
+    for _ in range(60):
+        d.point((rng.randrange(W), rng.randrange(120)), fill=rgba("ice"))
+    hills(d, 250, 10, 7, "wine")
+    hills(d, 268, 6, 8, "plum")
+    rect(d, 0, 284, W, H, "ink")
+    rect(d, 0, 284, W, 285, "wine")
+    for x in range(20, W, 70):
+        rect(d, x, 300, x + 2, 301, "sky")
+    rect(d, 40, 214, 190, 284, "ink")                              # hangar
+    d.pieslice((40, 176, 190, 252), 180, 360, fill=rgba("ink"))
+    rect(d, 70, 232, 160, 284, "loam")
+    rect(d, 84, 242, 146, 284, "soil")
+    side_jet(d, 330, 292, 1.5, "ink", "violet")
+    rect(d, 566, 258, 573, 291, "ink")                             # Jo, waiting
+    d.ellipse((565, 248, 574, 257), fill=rgba("ink"))
+    return im
+
+
+def scene_desk():
+    im = Image.new("RGBA", (W, H), rgba("ink"))
+    d = ImageDraw.Draw(im)
+    a = np.array(im)
+    for y in range(80, 300):                                       # torch beam, dithered
+        half = 24 + (y - 80) * .62
+        for x in range(W):
+            e = abs(x - 350) / half
+            if e < 1 and BAYER[y % 4, x % 4] > .35 + e * .65:
+                a[y, x] = rgba("loam")
+    im = Image.fromarray(a)
+    d = ImageDraw.Draw(im)
+    rect(d, 90, 250, 560, 262, "soil")
+    rect(d, 90, 250, 560, 251, "straw")
+    rect(d, 90, 263, 560, H, "plum")
+    rect(d, 130, 176, 260, 249, "slate")                           # the radio
+    rect(d, 130, 176, 260, 178, "steel")
+    d.ellipse((142, 190, 182, 230), fill=rgba("ink"))
+    d.ellipse((147, 195, 177, 225), outline=rgba("steel"))
+    for i in range(3):
+        d.ellipse((198 + i * 19, 190, 210 + i * 19, 202), fill=rgba("silver"))
+    rect(d, 198, 214, 250, 220, "orange")
+    rect(d, 222, 213, 223, 221, "red")
+    d.line([(246, 176), (270, 96)], fill=rgba("steel"))
+    # Jo, head down over the strip of paper
+    poly(d, [(420, 250), (424, 196), (446, 176), (486, 176), (506, 200), (512, 250)], "navy")
+    poly(d, [(424, 220), (380, 242), (384, 250), (436, 246)], "blue")
+    d.ellipse((430, 134, 474, 182), fill=rgba("soil"))
+    d.pieslice((426, 126, 482, 184), 200, 60, fill=rgba("loam"))
+    d.ellipse((466, 140, 490, 160), fill=rgba("loam"))
+    poly(d, [(318, 240), (388, 236), (392, 246), (322, 250)], "white")
+    for i in range(4):
+        rect(d, 328 + i * 14, 243 - i * .6, 336 + i * 14, 243 - i * .6, "steel")
+    return im
+
+
+# --- bitmap font --------------------------------------------------------------
+# The classic public-domain 5x7 terminal font: five column bytes per glyph,
+# lowest bit at the top, for characters 0x20 to 0x7E.
+
+FONT = """
+0000000000 00005F0000 0007000700 147F147F14 242A7F2A12 2313086462 3649562050 0000070000
+001C224100 0041221C00 14083E0814 08083E0808 0050300000 0808080808 0060600000 2010080402
+3E5149453E 00427F4000 4261514946 2141454B31 1814127F10 2745454539 3C4A494930 0171090503
+3649494936 064949291E 0036360000 0056360000 0814224100 1414141414 0041221408 0201510906
+324979413E 7E1111117E 7F49494936 3E41414122 7F4141221C 7F49494941 7F09090901 3E4149497A
+7F0808087F 00417F4100 2040413F01 7F08142241 7F40404040 7F020C027F 7F0408107F 3E4141413E
+7F09090906 3E4151215E 7F09192946 4649494931 01017F0101 3F4040403F 1F2040201F 3F4038403F
+6314081463 0708700807 6151494543 007F414100 0204081020 0041417F00 0402010204 4040404040
+0001020400 2054545478 7F48444438 3844444420 384444487F 3854545418 087E090102 0C5252523E
+7F08040478 00447D4000 2040443D00 7F10284400 00417F4000 7C04180478 7C08040478 3844444438
+7C14141408 081414187C 7C08040408 4854545420 043F444020 3C4040207C 1C2040201C 3C4030403C
+4428102844 0C5050503C 4464544C44 0008364100 00007F0000 0041360800 1008081008
+""".split()
+
+
+def font():
+    im, _ = canvas(6 * len(FONT), 8)
+    for i, g in enumerate(FONT):
+        for x, col in enumerate(bytes.fromhex(g)):
+            for y in range(8):
+                if col >> y & 1:
+                    im.putpixel((i * 6 + x, y), rgba("white"))
+    return im
+
+
+SCENES = {"title": scene_title, "dusk": scene_dusk, "desk": scene_desk}
+
+
+def main():
+    want = set(sys.argv[1:])
+    legal = {tuple(v) for v in RGB.values()}
+    jobs = [(ROOT / "sprites" / f"{n}.png", n, f) for n, f in SPRITES.items()]
+    jobs += [(ROOT / "scenes" / f"{n}.png", n, f) for n, f in SCENES.items()]
+    jobs.append((ROOT / "font.png", "font", font))
+    jobs.append((ROOT / "maps" / "terrain.png", "terrain", tileset))
+    for path, name, fn in jobs:
+        if want and name not in want:
+            continue
+        im = fn()
+        used = {p[:3] for _, p in im.getcolors(1 << 20) if p[3]}
+        assert used <= legal, f"{name} strays off the palette: {used - legal}"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        im.save(path, optimize=True)
+        print(f"{path.relative_to(ROOT.parent)}  {im.size[0]}x{im.size[1]}")
+
+
+if __name__ == "__main__":
+    main()

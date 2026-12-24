@@ -1,0 +1,25 @@
+# Rust build output. Cargo.lock is tracked on purpose: this is an application.
+/target/
+
+# Python tools
+__pycache__/
+*.py[cod]
+.venv/
+
+# Screenshots from `--demo`
+/demo/
+/shots/
+
+# Tiled keeps per-user window state beside the map
+*.tiled-session
+
+# Personal Claude Code settings (CLAUDE.md and shared settings are tracked)
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Editors and desktops
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store

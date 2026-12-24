@@ -1,0 +1,44 @@
+name = "Varn Valley"
+par_time = 720
+
+[timing]                  # seconds after first wheels-up
+first_darts = 60
+convoy_call = 230
+convoy = 240
+first_mule = 300
+forward_pad_delay = 60    # "Give me a minute and you'll have a second pad"
+respawn = 3.0
+resupply = 6.0            # empty to full
+land_hold = 1.0
+land_speed = 120
+
+# How many Darts each bay keeps in the air, from a given time onward. The
+# design caps this at 3; it is stepped so beats 2 and 3 have room to teach.
+[[dart_cap]]
+from = 60
+max = 1
+[[dart_cap]]
+from = 210
+max = 2
+[[dart_cap]]
+from = 420
+max = 3
+
+[pads]
+radius = 72
+hull = 250
+
+[score]
+bay = 2000
+mast = 1500
+convoy = 1000
+no_pad_lost = 1000
+jet_lost = -500
+per_second_under_par = 5
+convoy_dart_slowdown = 1.5
+
+[ranks]                   # minimum score; anything lower is a D
+S = 11000
+A = 9500
+B = 8000
+C = 6500

@@ -1,0 +1,86 @@
+# Redline Sortie
+
+You fly one jet over a hostile valley. Fuel and ammo are always running out, so
+every sortie is the same question: how deep can I go and still get home?
+
+Redline Sortie is a single-player, top-down air combat game in pixel art, built
+in Rust with [macroquad](https://macroquad.rs/). It targets Linux desktop and
+Steam Deck.
+
+![Title screen](docs/title.png)
+
+**Status: first draft.** The menu and Level 1, Varn Valley, are playable from
+briefing to debrief. The art and sound are placeholders, and the balance has
+not been tuned by playtesting yet.
+
+## Play
+
+You need a recent stable [Rust](https://rustup.rs/) and, on Linux, the ALSA and
+udev headers:
+
+    sudo apt install libasound2-dev libudev-dev    # Debian and Ubuntu
+    cargo run --release
+
+The first build takes a few minutes.
+
+### Controls
+
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Turn | A D or Left Right | Left stick |
+| Throttle up / down | W S or Up Down | Right / left trigger |
+| Afterburner (hold) | Shift | A |
+| Cannon (hold) | Space | Right bumper |
+| Missile | J | X |
+| Bomb | K | B |
+| Large map | Tab | View |
+| Pause | Esc | Start |
+| Fullscreen | F11 | |
+
+### How to win
+
+Destroy both launch bays and the radar mast on the east bank, then land.
+
+- **The jet never stops.** To land, slow to under 120 over a pad and stay over
+  it for a second. You refuel, rearm and repair while parked, and can leave
+  whenever you like.
+- **Each weapon has a job.** Missiles only lock aircraft. Bombs are for anything
+  on the ground: drop when the cross is on the target. The cannon hits both, but
+  does half damage to ground targets.
+- **Clear the three flak nests at the bridge** and a second pad opens closer to
+  the front.
+- **Bring down the radar mast** and enemy fighters lose you at a distance.
+- **Watch for bombers.** Lose every pad and your next crash ends the mission.
+
+![Bombing the flak line at the bridge](docs/flak-line.png)
+
+## Change things
+
+Most of the game can be changed without touching Rust. Run from the source
+tree, it reads these files at startup, so restart to see an edit:
+
+| To change | Edit |
+| --- | --- |
+| Speeds, damage, hull, enemy behaviour | `data/jets.toml`, `weapons.toml`, `enemies.toml` |
+| Event timing, scoring, ranks | `data/level1.toml` |
+| Dialogue | `data/script.toml` |
+| The map | `assets/maps/varn.tmx`, in [Tiled](https://www.mapeditor.org/) |
+| Art and sound | Save a file of the same name over the one in `assets/` |
+
+Aircraft and vehicles are single square sprites drawn nose up; the game makes
+the 32 headings itself. The placeholders come from scripts in `tools/` (Python
+with Pillow and NumPy). Running those scripts again overwrites the files they
+made, including any you have replaced.
+
+## Develop
+
+    cargo test                   # rules, plus whole missions flown by an autopilot
+    cargo run -- --mute          # no sound
+    cargo run -- --demo shots    # the autopilot plays; screenshots go to shots/
+
+The simulation in `src/world.rs` knows nothing about graphics or sound and is
+fully deterministic. The rest of the code draws it, plays its events and handles
+menus. Readable descriptions of the rules are in `features/`. Architecture notes
+are in [CLAUDE.md](CLAUDE.md).
+
+![The Elder's map, shown while you respawn](docs/respawn.png)
