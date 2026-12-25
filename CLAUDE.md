@@ -61,17 +61,50 @@ the code.
 
     cargo test && cargo clippy --all-targets && cargo fmt --check
     cargo test --test playthrough -- --nocapture --test-threads=1   # balance report
-    cargo run -- --demo shots                                       # about 30 s
+    xvfb-run -a -s "-screen 0 1280x800x24" cargo run -- --demo shots  # about 20 s
 
 The balance report prints time, losses and score per run. Compare it before and
 after any tuning change. The autopilot aims perfectly, so treat its times as a
 floor, not as what a person will do.
 
-`--demo` opens a window on the user's display and is silent. Look at the
-screenshots after any visual change. It bypasses real input and audio; to check
-those without disturbing the desktop, run the game under `Xephyr :77` with
-`ALSA_CONFIG_PATH` pointing at a file containing `pcm.!default { type null }`,
-send keys through libXtst, and capture with ffmpeg's `x11grab`.
+`--demo` is silent and saves its own screenshots: look at them after any visual
+change. Without `xvfb-run` it opens a window on the user's desktop.
+
+## Testing real input and windows
+
+`--demo` bypasses the keyboard, gamepad and audio. To check those, run the game on
+a hidden display, never on the user's desktop:
+
+- **Display:** `Xvfb :79 -screen 0 1280x800x24` (the Deck's size), then the game
+  with `DISPLAY=:79`. With no window manager this is close to the Deck's Gaming
+  Mode, but keys go to whatever is under the pointer, so move it over the game.
+- **Sound:** set `ALSA_CONFIG_PATH` to a file holding `pcm.!default { type null }`.
+- **Keys:** libXtst's `XTestFakeKeyEvent`, through Python's `ctypes`. Hold each key
+  about 0.1 s, or a frame can miss it.
+- **Gamepad:** create one through `/dev/uinput` with ids 045e:028e (Xbox 360), so
+  gilrs knows its layout, before starting the game. The whole system sees it, Steam
+  included, so keep it brief.
+- **Screenshots:** `ffmpeg -f x11grab -video_size 1280x800 -i :79 -frames:v 1 x.png`.
+- **Focus and fullscreen:** add `dbus-run-session -- muffin --x11` (Cinnamon's
+  window manager), start the game by typing into a clicked `xterm`, and read
+  `xprop -root _NET_ACTIVE_WINDOW`. Run this one alone: on a busy machine its fixed
+  waits run out and the game never starts.
+- **Without the source tree:** `bwrap --dev-bind / / --tmpfs "$PWD" --chdir / GAME`,
+  with a copy of the game kept outside the tree. It proves the embedded files work.
+
+## Platforms
+
+- **Steam Deck** is the target. The user has one, and the game runs well on it as a
+  non-Steam game; README.md has the steps. The build to copy goes in `target/deck/`:
+  refresh it after a change they will want to try there.
+- **Windows, macOS and ARM Linux** pass `cargo check` but nobody has run them. The
+  user has no Windows or Mac machine; others may test later. Checking them from
+  Linux needs `tiled` without its default `zstd` feature, which compiles C (the map
+  is CSV, so nothing else needs it). Windows still opens a console beside the game.
+- **glibc:** a build from the user's machine needs 2.34 or newer. For a Steam
+  release, build in the Steam Linux Runtime SDK.
+- Release builds contain the path of the source tree (`game_file!`), and so the
+  user's login name. Deal with that before giving builds to other people.
 
 ## Architecture
 
@@ -107,6 +140,9 @@ send keys through libXtst, and capture with ffmpeg's `x11grab`.
 - **New enemy:** a `Kind`, a def in `data.rs` and `enemies.toml`, a `step_*` or
   `fly_*` in `world.rs`, then `view.rs`, the radar in `hud.rs`, and `sweep` for
   scoring.
+- **New on-screen hint:** never write a key name into it. Take menu keys from
+  `Hints` in `input.rs`, or use `key(..)` in `hud::prompt`. They follow whichever
+  device was used last.
 - **New rule:** add a scenario in `features/`, with steps in `tests/cucumber.rs`.
 
 ## Traps

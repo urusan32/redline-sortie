@@ -12,7 +12,7 @@ mod window;
 
 use art::{Art, H, W, fade, pal};
 use audio::{Audio, Loop};
-use input::{Controls, Devices};
+use input::{Controls, Devices, Hints};
 use macroquad::prelude::*;
 use mission::Mission;
 use redline_sortie::{
@@ -227,7 +227,7 @@ impl App {
     }
 
     fn draw(&mut self) {
-        let go = if self.gamepad { "A" } else { "Enter" };
+        let hints = &Hints::new(self.gamepad);
         match &mut self.scene {
             Scene::Title => {
                 draw_texture(&self.art.title, 0.0, 0.0, WHITE);
@@ -238,7 +238,7 @@ impl App {
                     draw_menu(&self.art, &MENU, self.cursor, 42.0, 196.0);
                 }
             }
-            Scene::Briefing(b) => b.draw(&self.art, &self.defs, &self.level, &self.map, go),
+            Scene::Briefing(b) => b.draw(&self.art, &self.defs, &self.level, &self.map, hints),
             Scene::Flying(m) => {
                 m.draw(&self.art, &self.map, self.gamepad);
                 if self.paused {
@@ -249,20 +249,20 @@ impl App {
                     }
                 }
             }
-            Scene::Debrief(d) => d.draw(&self.art, &self.defs, go),
-            Scene::Failure(f) => f.draw(&self.art, &self.defs, &self.level, go),
+            Scene::Debrief(d) => d.draw(&self.art, &self.defs, hints),
+            Scene::Failure(f) => f.draw(&self.art, &self.defs, &self.level, hints),
         }
         if let Some((panel, at)) = self.panel {
             draw_rectangle(90.0, 40.0, 460.0, 280.0, pal::STEEL);
             draw_rectangle(92.0, 42.0, 456.0, 276.0, pal::INK);
             match panel {
-                Panel::Settings => self.draw_settings(at),
-                Panel::Controls => self.draw_controls(),
+                Panel::Settings => self.draw_settings(at, hints),
+                Panel::Controls => self.draw_controls(hints),
             }
         }
     }
 
-    fn draw_settings(&self, at: usize) {
+    fn draw_settings(&self, at: usize, hints: &Hints) {
         let art = &self.art;
         art.centred("SETTINGS", W / 2.0, 58.0, pal::WHITE, 2.0);
         let v = self.audio.volumes();
@@ -281,10 +281,17 @@ impl App {
             let c = if i + 3 == at { pal::YELLOW } else { pal::SILVER };
             art.text(name, 160.0, 184.0 + i as f32 * 24.0, c, 1.0);
         }
-        art.centred("[W S] Move   [A D] Change   [Esc] Back", W / 2.0, 296.0, pal::STEEL, 1.0);
+        let Hints { back, up_down, sideways, .. } = hints;
+        art.centred(
+            &format!("[{up_down}] Move   [{sideways}] Change   [{back}] Back"),
+            W / 2.0,
+            296.0,
+            pal::STEEL,
+            1.0,
+        );
     }
 
-    fn draw_controls(&self) {
+    fn draw_controls(&self, hints: &Hints) {
         let art = &self.art;
         art.centred("CONTROLS", W / 2.0, 58.0, pal::WHITE, 2.0);
         let rows = [
@@ -307,7 +314,7 @@ impl App {
             art.text(pad, 400.0, y, if i == 0 { pal::STEEL } else { pal::WHITE }, 1.0);
         }
         art.centred("The jet never stops. To land, slow below 120 over a pad.", W / 2.0, 272.0, pal::ICE, 1.0);
-        art.centred("[Esc] Back", W / 2.0, 296.0, pal::STEEL, 1.0);
+        art.centred(&format!("[{}] Back", hints.back), W / 2.0, 296.0, pal::STEEL, 1.0);
     }
 }
 

@@ -3,7 +3,7 @@
 use crate::art::{Art, H, W, fade, pal};
 use crate::audio::{Audio, Loop};
 use crate::hud;
-use crate::input::Controls;
+use crate::input::{Controls, Hints};
 use crate::view;
 use macroquad::prelude::*;
 use redline_sortie::{
@@ -131,7 +131,7 @@ impl Briefing {
         Next::Stay
     }
 
-    pub fn draw(&self, art: &Art, defs: &Defs, level: &Level, map: &Texture2D, go: &str) {
+    pub fn draw(&self, art: &Art, defs: &Defs, level: &Level, map: &Texture2D, hints: &Hints) {
         clear_background(pal::INK);
         if self.sketch > 0.0 {
             view::draw_sketch_map(art, level, self.sketch, (self.sketch * 8.0).min(1.0) * (1.0 - self.sharp), None);
@@ -147,7 +147,7 @@ impl Briefing {
             }
         }
         if self.picking {
-            self.draw_jets(art, defs, go);
+            self.draw_jets(art, defs, hints);
             if let Some(reel) = &self.chosen
                 && let Some(id) = reel.id()
             {
@@ -157,11 +157,11 @@ impl Briefing {
         } else if let Some(id) = self.reel.id() {
             let l = &defs.script[id];
             hud::subtitle(art, l, &l.text, self.reel.time, H - 8.0);
-            art.right(&format!("[{go}] Next   [Esc] Skip"), W - 6.0, 6.0, pal::STEEL, 1.0);
+            art.right(&format!("[{}] Next   [{}] Skip", hints.go, hints.back), W - 6.0, 6.0, pal::STEEL, 1.0);
         }
     }
 
-    fn draw_jets(&self, art: &Art, defs: &Defs, go: &str) {
+    fn draw_jets(&self, art: &Art, defs: &Defs, hints: &Hints) {
         draw_rectangle(0.0, 0.0, W, H, fade(pal::INK, 0.72));
         art.centred("CHOOSE YOUR JET", W / 2.0, 22.0, pal::WHITE, 2.0);
         for (i, kind) in JETS.into_iter().enumerate() {
@@ -178,7 +178,13 @@ impl Briefing {
             draw_stats(art, d, x + 10.0, y + 128.0, on);
         }
         if self.chosen.is_none() {
-            art.centred(&format!("[A D] Choose   [{go}] Fly"), W / 2.0, H - 40.0, pal::YELLOW, 1.0);
+            art.centred(
+                &format!("[{}] Choose   [{}] Fly", hints.sideways, hints.go),
+                W / 2.0,
+                H - 40.0,
+                pal::YELLOW,
+                1.0,
+            );
         }
     }
 }
@@ -274,13 +280,19 @@ impl Debrief {
         After::Stay
     }
 
-    pub fn draw(&self, art: &Art, defs: &Defs, go: &str) {
+    pub fn draw(&self, art: &Art, defs: &Defs, hints: &Hints) {
         if self.end > 2.0 {
             clear_background(BLACK);
             if self.end > 2.6 {
                 self.draw_sheet(art, W / 2.0 - 100.0, 96.0);
                 self.draw_rank(art, vec2(W / 2.0, 226.0), 1.0);
-                art.centred(&format!("[{go}] Fly again   [Esc] Menu"), W / 2.0, H - 36.0, pal::YELLOW, 1.0);
+                art.centred(
+                    &format!("[{}] Fly again   [{}] Menu", hints.go, hints.back),
+                    W / 2.0,
+                    H - 36.0,
+                    pal::YELLOW,
+                    1.0,
+                );
             }
             return;
         }
@@ -357,7 +369,7 @@ impl Failure {
         }
     }
 
-    pub fn draw(&self, art: &Art, defs: &Defs, level: &Level, go: &str) {
+    pub fn draw(&self, art: &Art, defs: &Defs, level: &Level, hints: &Hints) {
         view::draw_sketch_map(art, level, 1.0, 1.0, Some(self.at));
         if let Some(id) = self.reel.id() {
             if self.time > 0.8 {
@@ -365,7 +377,13 @@ impl Failure {
                 hud::subtitle(art, l, &l.text, self.reel.time, H - 8.0);
             }
         } else {
-            art.centred(&format!("[{go}] Tell it again   [Esc] Menu"), W / 2.0, H - 24.0, pal::YELLOW, 1.0);
+            art.centred(
+                &format!("[{}] Tell it again   [{}] Menu", hints.go, hints.back),
+                W / 2.0,
+                H - 24.0,
+                pal::YELLOW,
+                1.0,
+            );
         }
     }
 }

@@ -47,7 +47,7 @@ in the lull after it.
 
 | Action | Keyboard | Gamepad |
 | --- | --- | --- |
-| Turn | A D or Left Right | Left stick |
+| Turn | A D or Left Right | Left stick or D-pad |
 | Throttle up / down | W S or Up Down | Right / left trigger |
 | Afterburner (hold) | Shift | A |
 | Cannon (hold) | Space | Right bumper |
@@ -57,6 +57,10 @@ in the lull after it.
 | Large map | Tab | View |
 | Pause | Esc | Start |
 | Fullscreen | F11 | |
+| Menus | Arrows or WASD, Enter, Esc | Left stick or D-pad, A, B |
+
+On-screen hints name the keys or buttons of whichever device was used last. A stick
+resting off centre does not count as use; a new push does.
 
 There is no strafing, so lining up a shot means turning early.
 
@@ -342,6 +346,7 @@ The current sound and music are placeholders too.
 ## Status and roadmap
 
 Done: flight, combat, the tether, and Level 1 from briefing to debrief.
+It has been played on a Steam Deck, as a non-Steam game.
 
 **To tune next**
 
@@ -355,8 +360,14 @@ Done: flight, combat, the tether, and Level 1 from briefing to debrief.
 **Planned, not built**
 
 - Final art, sound and music. The original plan was tracker modules (.xm or .it).
-- Control remapping.
-- A Steam Deck build, with a HUD strip in the letterbox.
+- Control remapping, once the list of actions has settled. Key names are now written
+  out in four places: `poll` and `Hints` in `input.rs`, `prompt` in `hud.rs` and the
+  Controls screen in `main.rs`. Replace them with one table of actions, so that
+  every hint follows a change. It also needs a screen with a reset, a rule for two
+  actions on one key, and a settings file (volume is not saved yet either).
+  Steam's own remapping works meanwhile, but the hints still name the old button.
+- A HUD strip in the Steam Deck's letterbox.
+- A packaged Steam release.
 
 **Out of scope for now:** missions beyond Level 1, more jets, saving, and
 multiplayer.

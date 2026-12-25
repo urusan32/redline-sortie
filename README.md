@@ -23,11 +23,32 @@ udev headers:
 
 The first build takes a few minutes.
 
+### On a Steam Deck
+
+Nothing needs installing: the game is one file with its data built in.
+
+1. On a Linux PC, run `cargo build --release`.
+2. On the Deck, switch to Desktop Mode and copy `target/release/redline-sortie`
+   into the home folder. Use a USB stick, or `scp` after `sudo systemctl start sshd`
+   on the Deck (set a password with `passwd` first).
+3. In Konsole on the Deck, run `chmod +x ~/redline-sortie`.
+4. In desktop Steam, choose Games, then Add a Non-Steam Game to My Library, and
+   browse to the file.
+5. Return to Gaming Mode. It is in the library under Non-Steam. If the controls do
+   nothing, pick a Gamepad template in its controller settings.
+
+To update it, copy a new build over the old file.
+
+### Other systems
+
+Windows, macOS and other Linux distributions should work but are untested. Reports
+are welcome.
+
 ### Controls
 
 | Action | Keyboard | Gamepad |
 | --- | --- | --- |
-| Turn | A D or Left Right | Left stick |
+| Turn | A D or Left Right | Left stick or D-pad |
 | Throttle up / down | W S or Up Down | Right / left trigger |
 | Afterburner (hold) | Shift | A |
 | Cannon (hold) | Space | Right bumper |
@@ -37,6 +58,7 @@ The first build takes a few minutes.
 | Large map | Tab | View |
 | Pause | Esc | Start |
 | Fullscreen | F11 | |
+| Menus | Arrows or WASD, Enter, Esc | Left stick or D-pad, A, B |
 
 ### How to win
 
