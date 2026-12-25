@@ -8,6 +8,7 @@ mod input;
 mod mission;
 mod story;
 mod view;
+mod window;
 
 use art::{Art, H, W, fade, pal};
 use audio::{Audio, Loop};
@@ -190,7 +191,7 @@ impl App {
 
     fn toggle_fullscreen(&mut self) {
         self.fullscreen = !self.fullscreen;
-        set_fullscreen(self.fullscreen);
+        window::set_fullscreen(self.fullscreen);
     }
 
     fn update_panel(&mut self, c: &Controls) {
@@ -343,6 +344,7 @@ fn config() -> Conf {
         window_width: W as i32 * 2,
         window_height: H as i32 * 2,
         window_resizable: true,
+        platform: miniquad::conf::Platform { linux_wm_class: window::WM_CLASS, ..Default::default() },
         ..Default::default()
     }
 }
@@ -362,6 +364,7 @@ async fn main() {
         return;
     }
 
+    window::focus();
     let mut app = App::new(muted, (miniquad::date::now() * 1000.0) as u64 as u32);
     let mut devices = Devices::new();
     show_mouse(false);

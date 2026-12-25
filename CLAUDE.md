@@ -126,6 +126,9 @@ send keys through libXtst, and capture with ffmpeg's `x11grab`.
 - `draw_sketch_map` in `view.rs` hard-codes the forest and ridge tile ids, so
   reordering the tileset breaks it. Each tileset row is one 16-tile set, in the
   order given in `gen_art.py`.
+- On X11, focus and fullscreen go through `window.rs`, not miniquad, whose window
+  opens unfocused on Cinnamon and cannot leave fullscreen. It finds the window by
+  `WM_CLASS`. `--demo` never asks for focus.
 - `glam` must stay on the version macroquad uses, or `Vec2` becomes two types.
 - `level.rs` finds the map by file name. A second level needs that generalised,
   along with `level1.toml` in `Defs::load`.
