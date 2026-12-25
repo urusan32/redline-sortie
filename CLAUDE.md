@@ -13,6 +13,8 @@ the code.
   call the core loop "pretty fun". Round three asked for harder, round four found
   that too hard for a first level: swamped by Darts. The peak number of Darts was
   fine, the build rate was not. Do not redesign ahead of their notes.
+- **The two final battles are standalone missions** on the title menu, untested by
+  the user so far. They are to move into the story mode later.
 - Balance report, three pilots: "can_win" rushes and wins in about 2.5 minutes;
   "steadily" is the closest to a person, at about 8 minutes and 1 to 6 jets
   lost; "from_behind" ignores the targets for 8 minutes and loses 4 to 16.
@@ -24,7 +26,9 @@ the code.
   retired: do not copy from it or update it.
 - **The story bible still governs the story.** Read it before writing or changing
   dialogue. It is a private claude.ai artifact; if memory has no link, ask the
-  user. It has campaign twists: keep them out of this repo, comments included.
+  user. It has campaign twists: keep them out of this repo, comments included. The
+  final battles necessarily show who is fought at the end; nothing beyond what they
+  show belongs here.
 
 ## Rules that are easy to break
 
@@ -53,6 +57,9 @@ the code.
   of bays is unwinnable from behind.
 - **Ground damage** is `World::wrecks`, one entry per tile. `Level::surface` reads
   the tileset's layout, so reordering tiles breaks it.
+- **Final battles:** no fuel and an endless cannon are only for them. Touching a
+  boss is harmless, because bombing means flying over it. Every big attack needs a
+  warning, and Terra's must stay slow.
 - **Lines quote the rules**, such as the number of bays. When a rule changes,
   search `script.toml` for lines it makes wrong.
 - The Elder's collision line, die_05, is unused but kept in `script.toml`.
@@ -61,7 +68,10 @@ the code.
 
     cargo test && cargo clippy --all-targets && cargo fmt --check
     cargo test --test playthrough -- --nocapture --test-threads=1   # balance report
+    cargo test --test finale -- --nocapture       # balance of the final battles
     xvfb-run -a -s "-screen 0 1280x800x24" cargo run -- --demo shots  # about 20 s
+
+Add `serpent` or `terra` after the folder to film a final battle instead (10 s).
 
 The balance report prints time, losses and score per run. Compare it before and
 after any tuning change. The autopilot aims perfectly, so treat its times as a
@@ -113,14 +123,19 @@ a hidden display, never on the user's desktop:
                                                   |-> view.rs     draws, particles
                                                   `-> mission.rs  sounds and mix
 
-- The library (`lib.rs`: world, radio, level, data, autopilot) must not depend on
+- **The final battles run beside all this:** `finale/` in the library is their `World`
+  (`mod.rs` the jet, weapons and pods; `serpent.rs`; `terra.rs`, with the escape;
+  `talk.rs` who speaks; `pilot.rs` the autopilot), `duel.rs` their `mission.rs` and
+  HUD, `arena.rs` their `view.rs`. `Jet::steer` in `world.rs` is the flight for both,
+  and `fx.rs` the particles.
+- The library (`lib.rs`: world, radio, level, data, autopilot, finale) must not depend on
   macroquad, kira or the clock. The binary (`main.rs` and the rest) may.
 - `World` is deterministic, and a test replays a mission to prove it. Use its
   `Rng`, never system randomness or time, and never iterate a `HashMap` in it.
 - `World::events` is cleared every step. Consumers must read it after each step,
   not each frame.
 - `radio.rs` never changes the world. Line text lives in `data/script.toml`,
-  triggers in `radio.rs`.
+  triggers in `radio.rs`, or `finale/talk.rs` for the final battles.
 - `main.rs` holds the `Scene` enum and menus; `story.rs` has the briefing, jet
   select, debrief and failure screens.
 - Everything draws to a 640x360 canvas, scaled by whole numbers. One world unit
@@ -177,4 +192,5 @@ a hidden display, never on the user's desktop:
 - The Controller never says anything false, and suggests rather than orders.
 - Lines marked `quiet` cut the radio hiss completely. That silence identifies the
   Controller, so nothing else may use it.
-- The Controller is shown as `???` until she introduces herself in mission 2.
+- The Controller is shown as `???` until she introduces herself in mission 2. The
+  final battles use the voice `terra` instead.

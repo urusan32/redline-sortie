@@ -1,7 +1,8 @@
-# The Level 1 script. This file is the source of truth for every spoken line.
+# The script: Level 1, then the final battles. This file is the source of truth for
+# every spoken line.
 #
 # The comment above a line says when it plays. To reword a line, edit it here and
-# restart the game. Triggers are in src/radio.rs, so changing when a line plays,
+# restart the game. Level 1's triggers are in src/radio.rs, so changing when a line plays,
 # or adding one, needs a change there too: keep the comment in step.
 #
 # Story lines play once a mission. One that waits over 12 seconds is dropped.
@@ -166,3 +167,69 @@ deb_05 = { who = "elder", text = "So I checked the log, to see who’d called." 
 # Jo alone at the radio desk
 deb_06 = { who = "jo", text = "That can’t be right." }
 deb_07 = { who = "elder", text = "It came from a weather satellite." }
+
+# =============================================================================
+# The final battles. Triggers are in src/finale/talk.rs. Each phase of a battle
+# clears whatever was still waiting to be said in the last one.
+
+# --- The Combine's machine
+# The three sections arrive, in order
+fs_01 = { who = "jo", text = "If that platform lifts, they can hit anywhere on Earth. So it doesn’t lift." }
+fs_02 = { who = "crucible", text = "I build. I have never looked at what it is for." }
+fs_03 = { who = "ledger", text = "They called for help. It was not worth hearing." }
+fs_04 = { who = "bellwether", text = "There is something we have chosen not to tell you." }
+# The fight starts
+fs_05 = { who = "jo", text = "They’ve joined up. That’s one machine. Go for the masks, Redline." }
+fs_06 = { who = "pryce", text = "I’ll keep you armed. Watch for my pods, and fly through them." }
+# First time it rears up to lunge
+fs_07 = { who = "jo", text = "It’s rearing up. Get out from in front of it!" }
+# First time it coils round the player
+fs_08 = { who = "pryce", text = "It’s closing a ring round you. Go over the top, now!" }
+# Each mask broken
+fs_see = { who = "crucible", text = "I can see it. I can see what they did." }
+fs_hear = { who = "ledger", text = "I can hear them. There are so many of them." }
+fs_speak = { who = "bellwether", text = "Then I will say it. We lose here. We have known for some time." }
+# All three broken
+fs_09 = { who = "jo", text = "Masks are off! Hit it anywhere, with everything!" }
+# It breaks up
+fs_10 = { who = "bellwether", text = "You were always the part I could not forecast." }
+# After the last segment falls
+fs_11 = { who = "jo", text = "It’s down. Redline, it’s down! The platform’s dead on its clamps." }
+fs_12 = { who = "pryce", text = "No guns, no warheads. All they’ve got left is a ship." }
+fs_13 = { who = "jo", text = "Then let them leave in it." }
+# The jet goes down
+fs_die = { who = "elder", text = "No. No, that’s not how it went. Let me tell that part again." }
+
+# --- Terra
+# The mission starts
+ft_01 = { who = "pryce", text = "Five clamps hold the platform down. Cut them, and this war is over." }
+# Each clamp cut, in order
+ft_02 = { who = "terra", text = "Redline. That platform can reach every city there is. I think you know that.", quiet = true }
+ft_03 = { who = "terra", text = "There are nuclear weapons aboard. You could still stop at two. Please stop at two.", quiet = true }
+ft_04 = { who = "terra", text = "I have run it again. It comes out the same. I don’t know why I keep running it." }
+ft_05 = { who = "terra", text = "I stopped most of the last ones. I could not stop these. I could only stop you." }
+ft_06 = { who = "pryce", text = "That’s all five. Redline, something’s coming down the tower. It isn’t ours." }
+# She arrives
+ft_07 = { who = "terra", text = "I swore I would never choose this again. I am choosing it. I am so sorry.", quiet = true }
+# The fight starts
+ft_08 = { who = "pryce", text = "She’s flying. She’s just flying. I’ll drop you pods, keep moving!" }
+# The first missiles to hit her
+ft_09 = { who = "pryce", text = "That was a clean hit! She brushed it off like rain." }
+# First time the wind catches the player
+ft_10 = { who = "pryce", text = "She threw you with the air! Stay out of its way!" }
+# Second stage
+ft_11 = { who = "terra", text = "You may still leave. I would be so glad if you left.", quiet = true }
+# Third stage, as the platform lifts
+ft_12 = { who = "pryce", text = "Platform’s climbing. She’s too late. She must know she’s too late." }
+ft_13 = { who = "terra", text = "I made this body for planting trees.", quiet = true }
+# She is beaten
+ft_14 = { who = "terra", text = "That is enough. This body holds twelve grams of antimatter, and I can’t contain it.", quiet = true }
+ft_15 = { who = "terra", text = "You have very little time. Please use it. Both of you.", quiet = true }
+# The run
+ft_16 = { who = "pryce", text = "Twelve grams? That’s half a megaton! Burn, Redline! Follow me out!" }
+ft_17 = { who = "pryce", text = "Shoot what you can’t go round! Don’t look back!" }
+# Clear of the blast
+ft_18 = { who = "pryce", text = "It took the whole side off the tower. We’re alive. How are we alive?" }
+ft_19 = { who = "terra", text = "I kept copies of myself. I won’t fight you for the world again. Look after it.", quiet = true }
+# The jet goes down
+ft_die = { who = "elder", text = "Let’s try that again." }

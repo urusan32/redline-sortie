@@ -316,12 +316,161 @@ pub struct LevelDef {
     pub ranks: Ranks,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub struct UpgradeDef {
+    pub speed: f32,
+    pub turn: f32,
+    pub hull: f32,
+    pub missiles: f32,
+    pub bombs: f32,
+    pub cannon: f32,
+    pub missile: f32,
+    pub bomb: f32,
+    pub boost: f32,
+    pub boost_refill: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ArenaDef {
+    pub radius: f32,
+    pub respawn: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct PodsDef {
+    pub every: f32,
+    pub life: f32,
+    pub reach: f32,
+    pub speed: f32,
+    pub most: usize,
+    pub missiles: u32,
+    pub bombs: u32,
+    pub hull: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SerpentDef {
+    pub mask: f32,
+    pub body: f32,
+    pub mend: f32,
+    pub body_factor: f32,
+    pub spacing: f32,
+    pub bodies: usize,
+    pub shed: usize,
+    pub join_time: f32,
+    pub speed: f32,
+    pub turn_rate: f32,
+    pub weave: f32,
+    pub rear: f32,
+    pub lunge_time: f32,
+    pub lunge_speed: f32,
+    pub jaw: f32,
+    pub bite: f32,
+    pub coil_time: f32,
+    pub coil_speed: f32,
+    pub coil_radius: f32,
+    pub coil_every: f32,
+    pub coil_damage: f32,
+    pub slag_every: f32,
+    pub slag_shots: usize,
+    pub slag_damage: f32,
+    pub slag_speed: f32,
+    pub seekers_every: f32,
+    pub seekers: usize,
+    pub seeker_damage: f32,
+    pub seeker_speed: f32,
+    pub seeker_turn: f32,
+    pub seeker_life: f32,
+    pub forecast_every: f32,
+    pub forecast_marks: usize,
+    pub forecast_first: f32,
+    pub forecast_gap: f32,
+    pub forecast_radius: f32,
+    pub forecast_damage: f32,
+    pub denial_every: f32,
+    pub denial_time: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct TerraDef {
+    pub hull: f32,
+    pub missile_factor: f32,
+    pub cannon_factor: f32,
+    pub radius: f32,
+    pub speed: f32,
+    pub clamps: usize,
+    pub clamp_hull: f32,
+    pub clamp_radius: f32,
+    pub clamp_delay: f32,
+    pub arrival: f32,
+    pub rest: [f32; 3],
+    pub lance_aim: f32,
+    pub lance_hold: f32,
+    pub lance_fire: f32,
+    pub lance_width: f32,
+    pub lance_turn: f32,
+    pub lance_damage: f32,
+    pub bloom_charge: f32,
+    pub bloom_radius: [f32; 3],
+    pub bloom_damage: f32,
+    pub petals: usize,
+    pub petal_speed: f32,
+    pub petal_damage: f32,
+    pub gale_charge: f32,
+    pub gale_time: f32,
+    pub gale_sweep: f32,
+    pub gale_width: f32,
+    pub gale_reach: f32,
+    pub gale_damage: f32,
+    pub gale_throw: f32,
+    pub gale_tumble: f32,
+    pub wall_damage: f32,
+    pub stars: [usize; 3],
+    pub star_fuse: f32,
+    pub star_radius: f32,
+    pub star_damage: f32,
+    pub star_scatter: f32,
+    pub stars_every: f32,
+    pub breach: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct EscapeDef {
+    pub length: f32,
+    pub outside: f32,
+    pub half_width: f32,
+    pub half_width_outside: f32,
+    pub front_speed: f32,
+    pub front_start: f32,
+    pub front_leash: f32,
+    pub debris_gap: f32,
+    pub debris_hull: f32,
+    pub debris_radius: f32,
+    pub debris_damage: f32,
+}
+
+/// The two final battles.
+#[derive(Clone, Debug, Deserialize)]
+pub struct FinaleDef {
+    pub jet: UpgradeDef,
+    pub arena: ArenaDef,
+    pub pods: PodsDef,
+    pub serpent: SerpentDef,
+    pub terra: TerraDef,
+    pub escape: EscapeDef,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Voice {
     Elder,
     Jo,
     Controller,
+    Terra,
+    Pryce,
+    Crucible,
+    Ledger,
+    Bellwether,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -341,6 +490,7 @@ pub struct Defs {
     pub weapons: Weapons,
     pub enemies: Enemies,
     pub level: LevelDef,
+    pub finale: FinaleDef,
     pub script: Script,
 }
 
@@ -350,6 +500,22 @@ fn parse<T: serde::de::DeserializeOwned>(name: &str, bytes: Vec<u8>) -> T {
 }
 
 impl Defs {
+    /// A jet as it is by the final battle.
+    pub fn upgraded(&self, kind: JetKind) -> JetDef {
+        let (d, u) = (self.jets.get(kind), &self.finale.jet);
+        let more = |n: u32, by: f32| (n as f32 * by).round() as u32;
+        JetDef {
+            cruise: d.cruise * u.speed,
+            max_speed: d.max_speed * u.speed,
+            burner_speed: d.burner_speed * u.speed,
+            turn_rate: d.turn_rate * u.turn,
+            hull: d.hull * u.hull,
+            missiles: more(d.missiles, u.missiles),
+            bombs: more(d.bombs, u.bombs),
+            ..d.clone()
+        }
+    }
+
     /// Panics with the file and line if a data file is malformed.
     pub fn load() -> Self {
         Self {
@@ -357,6 +523,7 @@ impl Defs {
             weapons: parse("data/weapons.toml", game_file!("data/weapons.toml")),
             enemies: parse("data/enemies.toml", game_file!("data/enemies.toml")),
             level: parse("data/level1.toml", game_file!("data/level1.toml")),
+            finale: parse("data/finale.toml", game_file!("data/finale.toml")),
             script: parse("data/script.toml", game_file!("data/script.toml")),
         }
     }

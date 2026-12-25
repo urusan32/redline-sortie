@@ -403,5 +403,10 @@ pub fn speaker(v: Voice) -> &'static str {
         Voice::Elder => "ELDER",
         Voice::Jo => "JO",
         Voice::Controller => "???",
+        Voice::Terra => "TERRA",
+        Voice::Pryce => "PRYCE",
+        Voice::Crucible => "CRUCIBLE",
+        Voice::Ledger => "LEDGER",
+        Voice::Bellwether => "BELLWETHER",
     }
 }

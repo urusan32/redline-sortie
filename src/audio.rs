@@ -27,6 +27,8 @@ effects! {
     "low_fuel" -9.0 1, "refill" -12.0 2, "resupplied" -6.0 1, "click" -6.0 1, "landed" -5.0 1,
     "takeoff" -5.0 1, "ui_move" -10.0 2, "ui_ok" -8.0 2, "radio_open" -10.0 1, "tally" -12.0 3,
     "stamp" 0.0 1, "creak" -6.0 1, "missile_alert" -9.0 1, "siren" -7.0 1, "victory" -3.0 1,
+    "roar" -3.0 1, "charge" -8.0 2, "beam" -5.0 1, "gale" -4.0 1, "bloom" -2.0 2, "denied" -5.0 1, "pod" -6.0 1,
+    "antimatter" 0.0 1,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

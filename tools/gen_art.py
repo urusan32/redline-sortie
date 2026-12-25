@@ -669,6 +669,317 @@ def tileset():
     return im
 
 
+# --- the final battles --------------------------------------------------------
+
+def serpent_face(main, dark, glow):
+    """A great machine's head from above, nose up. The masks go over it."""
+    im, d = canvas(96)
+    poly(d, [(47, 4), (34, 14), (24, 34), (16, 54), (20, 76), (34, 90), (47, 92)], dark)
+    poly(d, [(47, 8), (36, 17), (28, 36), (22, 54), (26, 72), (36, 84), (47, 86)], main)
+    poly(d, [(47, 14), (41, 22), (38, 46), (40, 80), (47, 84)], dark)          # spine ridge
+    poly(d, [(16, 54), (4, 72), (8, 78), (20, 74)], main)                       # swept horns
+    d.line([(16, 54), (4, 72)], fill=rgba("white"))
+    poly(d, [(20, 76), (12, 90), (18, 92), (32, 88)], dark)
+    d.line([(47, 8), (36, 17), (28, 36), (22, 54)], fill=rgba(glow), width=1)
+    for y in range(52, 82, 7):
+        d.line([(28, y), (37, y + 3)], fill=rgba("ink"))
+    rect(d, 45, 26, 47, 76, glow)
+    for y in range(30, 76, 9):
+        rect(d, 45, y, 47, y + 2, "ink")
+    return im, d
+
+
+def hand(d, x, y, dx, dy, reach=20):
+    """Four steel fingers, a thumb and a palm, pointing (dx, dy)."""
+    for i in range(5):
+        thumb = i == 4
+        k = (i * 5 - 7.5) if not thumb else 12
+        far = reach * (.45 if thumb else (.86, 1, .97, .78)[i])
+        ox, oy = x - dy * k, y + dx * k
+        tip = (ox + dx * far, oy + dy * far)
+        d.line([(ox, oy), tip], fill=rgba("ink"), width=6)
+        d.line([(ox, oy), tip], fill=rgba("silver"), width=4)
+        d.line([(ox, oy), tip], fill=rgba("white"), width=1)
+        for f in (.45, .75):
+            q = (round(ox + dx * far * f), round(oy + dy * far * f))
+            rect(d, q[0] - 1, q[1] - 1, q[0] + 1, q[1] + 1, "steel")
+    d.ellipse((x - 10, y - 10, x + 10, y + 10), fill=rgba("ink"))
+    d.ellipse((x - 8, y - 8, x + 8, y + 8), fill=rgba("grey"))
+    d.ellipse((x - 5, y - 5, x + 2, y + 2), fill=rgba("silver"))
+
+
+@sprite
+def serpent_see():
+    im, d = serpent_face("red", "blood", "orange")
+    hand(d, 22, 54, .72, -.69)
+    return outline(mirror(im))
+
+
+@sprite
+def serpent_see_open():
+    im, d = serpent_face("red", "blood", "orange")
+    poly(d, [(44, 30), (30, 36), (27, 46), (40, 44)], "ink")
+    poly(d, [(42, 33), (32, 38), (30, 44), (39, 42)], "yellow")
+    rect(d, 35, 36, 37, 42, "white")
+    return outline(mirror(im))
+
+
+@sprite
+def serpent_hear():
+    im, d = serpent_face("straw", "soil", "yellow")
+    hand(d, 17, 66, .12, -.99, 24)
+    return outline(mirror(im))
+
+
+@sprite
+def serpent_hear_open():
+    im, d = serpent_face("straw", "soil", "yellow")
+    d.ellipse((7, 40, 31, 68), fill=rgba("ink"))
+    d.ellipse((9, 42, 29, 66), fill=rgba("orange"))
+    d.ellipse((13, 47, 25, 61), fill=rgba("yellow"))
+    d.ellipse((17, 51, 22, 57), fill=rgba("white"))
+    return outline(mirror(im))
+
+
+@sprite
+def serpent_speak():
+    im, d = serpent_face("violet", "plum", "orchid")
+    hand(d, 26, 32, .8, -.6)
+    return outline(mirror(im))
+
+
+@sprite
+def serpent_speak_open():
+    im, d = serpent_face("violet", "plum", "orchid")
+    poly(d, [(47, 2), (34, 12), (31, 30), (47, 36)], "ink")
+    poly(d, [(47, 8), (38, 15), (36, 27), (47, 32)], "orchid")
+    for x, y in ((35, 13), (33, 19), (32, 25), (38, 30), (43, 32)):
+        poly(d, [(x, y), (x + 5, y + 1), (x + 1, y + 4)], "white")
+    return outline(mirror(im))
+
+
+def serpent_plate(main, dark, glow):
+    im, d = canvas(56)
+    poly(d, [(27, 3), (12, 9), (7, 24), (10, 42), (18, 52), (27, 53)], dark)
+    poly(d, [(27, 6), (15, 11), (11, 24), (14, 40), (20, 48), (27, 49)], main)
+    poly(d, [(8, 22), (1, 34), (4, 37), (11, 32)], "steel")                     # fins
+    d.line([(8, 22), (1, 34)], fill=rgba("silver"))
+    d.line([(27, 6), (15, 11), (11, 24)], fill=rgba(glow))
+    for y in (18, 28, 38):
+        d.line([(14, y), (23, y + 3)], fill=rgba(dark), width=2)
+    rect(d, 25, 12, 27, 44, dark)
+    d.ellipse((22, 22, 33, 33), fill=rgba("ink"))
+    d.ellipse((24, 24, 31, 31), fill=rgba(glow))
+    return outline(mirror(im))
+
+
+@sprite
+def serpent_body_see():
+    return serpent_plate("red", "blood", "orange")
+
+
+@sprite
+def serpent_body_hear():
+    return serpent_plate("straw", "soil", "yellow")
+
+
+@sprite
+def serpent_body_speak():
+    return serpent_plate("violet", "plum", "orchid")
+
+
+def terra_figure(pose, sway):
+    """Facing the camera, unlike everything else: she has to be read as a person."""
+    im, d = canvas(56)
+    s = sway
+    # hair, long and loose, behind everything
+    poly(d, [(22, 6), (18, 12), (15 - s, 24), (12 - s * 2, 36), (17 - s, 34), (20, 38), (36, 38), (39 - s, 34),
+             (43 - s * 2, 37), (41 - s, 24), (38, 12), (34, 6)], "forest")
+    d.line([(20, 10), (17 - s, 24), (14 - s * 2, 34)], fill=rgba("meadow"))
+    d.line([(37, 11), (39 - s, 24), (41 - s * 2, 34)], fill=rgba("meadow"))
+    for x in (17, 20, 36, 38):                                                   # locks of it
+        d.line([(x + 1, 14), (x - s // 2, 25), (x - 1 - s, 35)], fill=rgba("grass"))
+    for x in (14, 19, 37, 42):
+        d.line([(x - s * 2, 35), (x - 1 - s * 2, 40)], fill=rgba("forest"), width=2)
+    # arms
+    arms = {"rest": [((22, 20), (17, 27), (13, 33)), ((34, 20), (39, 27), (43, 33))],
+            "cast": [((22, 20), (15, 14), (11, 5)), ((34, 20), (41, 14), (45, 5))],
+            "sweep": [((22, 20), (14, 19), (4, 16)), ((34, 20), (40, 25), (45, 22))]}[pose]
+    for a, b, c in arms:
+        d.line([a, b, c], fill=rgba("loam"), width=4, joint="curve")
+        d.line([a, b, c], fill=rgba("soil"), width=1)
+        rect(d, c[0] - 1, c[1] - 1, c[0] + 1, c[1] + 1, "loam")
+        d.line([a, b], fill=rgba("straw"), width=5)                              # sleeves
+        d.line([a, b], fill=rgba("sand"), width=2)
+    # the dress, long and full
+    poly(d, [(24, 18), (33, 18), (33, 28), (37, 38), (42 - s, 51), (35 - s, 54), (28 - s, 52), (21 - s, 54),
+             (14 - s, 51), (20, 38), (24, 28)], "straw")
+    poly(d, [(26, 18), (31, 18), (31, 28), (34, 42), (33 - s, 52), (25 - s, 52), (23, 42), (26, 28)], "sand")
+    d.line([(27, 31), (22 - s, 52)], fill=rgba("soil"))
+    d.line([(30, 31), (35 - s, 52)], fill=rgba("soil"))
+    d.line([(28, 33), (28 - s, 51)], fill=rgba("straw"))
+    d.line([(14 - s, 51), (21 - s, 54), (28 - s, 52), (35 - s, 54), (42 - s, 51)], fill=rgba("blood"), width=2)
+    # neck and face
+    rect(d, 27, 15, 30, 19, "loam")
+    d.ellipse((23, 5, 34, 17), fill=rgba("loam"))
+    rect(d, 25, 9, 32, 14, "soil")
+    rect(d, 25, 11, 26, 11, "white")
+    rect(d, 31, 11, 32, 11, "white")
+    rect(d, 26, 11, 26, 11, "ink")
+    rect(d, 31, 11, 31, 11, "ink")
+    rect(d, 28, 14, 29, 14, "wine")
+    poly(d, [(29, 4), (22, 5), (20, 15), (23, 14), (25, 9), (30, 7)], "grass")   # parted to one side
+    poly(d, [(29, 4), (35, 5), (37, 15), (34, 14), (33, 9), (29, 7)], "grass")
+    d.line([(28, 5), (23, 8), (21, 15)], fill=rgba("meadow"))
+    d.line([(31, 5), (34, 8), (36, 15)], fill=rgba("meadow"))
+    # belt, with the sun on it
+    rect(d, 23, 27, 34, 29, "wine")
+    rect(d, 26, 26, 31, 30, "orange")
+    rect(d, 27, 25, 30, 31, "orange")
+    rect(d, 27, 27, 30, 29, "yellow")
+    rect(d, 28, 28, 29, 28, "white")
+    return outline(im)
+
+
+@sprite
+def terra():
+    return terra_figure("rest", 0)
+
+
+@sprite
+def terra_sway():
+    return terra_figure("rest", 2)
+
+
+@sprite
+def terra_cast():
+    return terra_figure("cast", 1)
+
+
+@sprite
+def terra_sweep():
+    return terra_figure("sweep", 3)
+
+
+@sprite
+def talon():
+    """Pryce's jet: the enemy's shape in friendlier colours."""
+    im, d = canvas()
+    poly(d, [(14, 9), (5, 13), (2, 24), (8, 21), (14, 23)], "steel")
+    d.line([(14, 9), (5, 13), (2, 24)], fill=rgba("ice"))
+    poly(d, [(15, 1), (12, 9), (11, 24), (13, 29), (15, 29)], "silver")
+    rect(d, 14, 7, 15, 12, "navy")
+    rect(d, 14, 15, 15, 24, "orange")
+    poly(d, [(11, 23), (7, 28), (12, 28)], "blue")
+    return outline(mirror(im))
+
+
+@sprite
+def pod():
+    im, d = canvas(28)
+    d.ellipse((3, 3, 24, 24), fill=rgba("navy"))
+    d.ellipse((5, 5, 22, 22), fill=rgba("sky"))
+    rect(d, 9, 9, 18, 18, "white")
+    rect(d, 12, 10, 15, 17, "blue")
+    rect(d, 10, 12, 17, 15, "blue")
+    return outline(im)
+
+
+@sprite
+def clamp():
+    im, d = canvas(52)
+    rect(d, 6, 14, 25, 37, "crag")
+    rect(d, 6, 14, 25, 16, "stone")
+    for y in range(18, 36, 5):
+        rect(d, 8, y, 10, y + 2, "yellow")
+    rect(d, 15, 8, 25, 43, "slate")
+    rect(d, 15, 8, 16, 43, "steel")
+    d.ellipse((17, 17, 34, 34), fill=rgba("ink"))
+    d.ellipse((19, 19, 32, 32), fill=rgba("steel"))
+    return outline(mirror(im))
+
+
+def girder(seed):
+    im, d = canvas(48)
+    r = random.Random(seed)
+    a = r.uniform(.3, 1.1)
+    c, s = math.cos(a), math.sin(a)
+    at = lambda u, v: (24 + u * c - v * s, 24 + u * s + v * c)
+    poly(d, [at(-21, -8), at(21, -8), at(18, 8), at(-19, 8)], "crag")
+    poly(d, [at(-21, -8), at(21, -8), at(20, -5), at(-20, -5)], "stone")
+    poly(d, [at(-19, 5), at(18, 5), at(18, 8), at(-19, 8)], "slate")
+    for u in range(-15, 16, 10):
+        d.line([at(u - 5, -5), at(u, 5), at(u + 5, -5)], fill=rgba("rock"), width=2)
+    for _ in range(5):
+        x, y = at(r.uniform(-19, 19), r.uniform(-7, 7))
+        rect(d, round(x), round(y), round(x) + 1, round(y) + 1, "orange")
+    return outline(im)
+
+
+@sprite
+def debris_a():
+    return girder(3)
+
+
+@sprite
+def debris_b():
+    return girder(11)
+
+
+@sprite
+def deck():
+    """One tile of the tower's floor. It has to repeat."""
+    im, d = canvas(64)
+    rect(d, 0, 0, 63, 63, "slate")
+    r = random.Random(5)
+    for _ in range(26):
+        x, y = r.randrange(62), r.randrange(62)
+        rect(d, x, y, x + r.randrange(1, 3), y, "ink")
+    for k in (0, 32):
+        d.line([(k, 0), (k, 63)], fill=rgba("ink"))
+        d.line([(0, k), (63, k)], fill=rgba("ink"))
+        d.line([(k + 1, 0), (k + 1, 63)], fill=rgba("steel"))
+    for x, y in ((4, 4), (28, 4), (4, 28), (28, 28), (36, 36), (60, 36), (36, 60), (60, 60)):
+        d.point((x, y), fill=rgba("grey"))
+    rect(d, 38, 6, 57, 25, "ink")
+    for y in range(8, 25, 4):
+        rect(d, 40, y, 55, y + 1, "steel")
+    return im
+
+
+@sprite
+def platform():
+    """The Combine's battle platform, seen from above on its clamps."""
+    im, d = canvas(384)
+    m = 191.5
+    ring = lambda r, c: d.ellipse((m - r, m - r, m + r, m + r), fill=rgba(c))
+    arm = lambda a, r0, r1, w, c: poly(d, [
+        (m + r0 * math.cos(a) - w * math.sin(a), m + r0 * math.sin(a) + w * math.cos(a)),
+        (m + r1 * math.cos(a) - w * math.sin(a), m + r1 * math.sin(a) + w * math.cos(a)),
+        (m + r1 * math.cos(a) + w * math.sin(a), m + r1 * math.sin(a) - w * math.cos(a)),
+        (m + r0 * math.cos(a) + w * math.sin(a), m + r0 * math.sin(a) - w * math.cos(a))], c)
+    for i in range(10):
+        a = i * math.tau / 10
+        arm(a, 60, 186, 13, "ink")
+        arm(a, 60, 184, 11, "crag")
+        arm(a, 150, 184, 7, "blood" if i % 2 else "wine")
+        arm(a, 60, 150, 2, "red")
+    ring(150, "ink"), ring(147, "crag"), ring(140, "slate"), ring(124, "ink"), ring(121, "steel")
+    for i in range(40):                                                         # missile hatches
+        a = i * math.tau / 40
+        x, y = m + 131 * math.cos(a), m + 131 * math.sin(a)
+        d.ellipse((x - 5, y - 5, x + 5, y + 5), fill=rgba("ink"))
+        d.ellipse((x - 3, y - 3, x + 3, y + 3), fill=rgba("red" if i % 4 else "yellow"))
+    ring(112, "crag"), ring(106, "slate")
+    for i in range(12):                                                         # striker racks
+        a = i * math.tau / 12 + .13
+        arm(a, 60, 102, 8, "ink")
+        arm(a, 64, 99, 5, "orange")
+        arm(a, 70, 94, 2, "blood")
+    ring(56, "ink"), ring(53, "wine"), ring(44, "blood"), ring(32, "ink"), ring(28, "red"), ring(16, "orange"), ring(7, "yellow")
+    return outline(im)
+
+
 # --- full-screen scenes (640x360) --------------------------------------------
 
 W, H = 640, 360

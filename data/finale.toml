@@ -1,0 +1,123 @@
+# The two final battles. Speeds in units/s, turn rates in degrees/s, times in
+# seconds. The screen is 640 by 360 units.
+
+[jet]                     # late-game upgrades, as multiples of data/jets.toml
+speed = 1.1
+turn = 1.05
+hull = 1.7
+missiles = 1.5
+bombs = 1.5
+cannon = 1.5              # damage a round. The cannon never runs dry here
+missile = 1.5
+bomb = 2.0                # bombs burst in the air here, on whatever is below
+boost = 3.0               # seconds of afterburner, which replaces fuel...
+boost_refill = 7.0        # ...and how long it takes to come back
+
+[arena]
+radius = 900              # the round wall inside the tower
+respawn = 3.0
+
+[pods]                    # dropped by the wingman
+every = 11.0
+life = 16.0
+reach = 36                # how close the jet has to pass
+speed = 460
+most = 2                  # on the floor at once
+missiles = 5
+bombs = 4
+hull = 0.22               # share of a full hull
+
+[serpent]
+mask = 1700               # hull of each of the three masks
+body = 1900                # hull of the whole machine once all three are off
+mend = 0.4                # share of a mask that comes back when the jet is lost
+body_factor = 0.35        # share of the damage that a hit on the body does
+spacing = 40              # between segments
+bodies = 7                # segments behind each mask...
+shed = 5                  # ...and how many of them fall away with it
+join_time = 17.5          # each section arrives as it speaks
+speed = 235
+turn_rate = 105
+weave = 5.0               # time spent hunting between big moves
+rear = 0.95               # warning before a lunge
+lunge_time = 1.15
+lunge_speed = 640
+jaw = 46                  # reach of the bite
+bite = 55
+coil_time = 5.0
+coil_speed = 430
+coil_radius = 290
+coil_every = 0.75         # between volleys from the coils
+coil_damage = 15
+slag_every = 4.8          # See: a ring of molten shot
+slag_shots = 14
+slag_damage = 16
+slag_speed = 165
+seekers_every = 8.0       # Hear: homing missiles
+seekers = 3
+seeker_damage = 24
+seeker_speed = 340
+seeker_turn = 95
+seeker_life = 4.5
+forecast_every = 6.5      # Speak: strikes on where the jet is about to be
+forecast_marks = 6
+forecast_first = 0.9
+forecast_gap = 0.22
+forecast_radius = 44
+forecast_damage = 34
+denial_every = 10.0       # between losing one sense and the next
+denial_time = 6.0
+
+[terra]
+hull = 2500               # for each of her three stages
+missile_factor = 0.45     # she shrugs most of it off
+cannon_factor = 0.5
+radius = 22
+speed = 62
+clamps = 5
+clamp_hull = 36
+clamp_radius = 480
+clamp_delay = 7.5         # before the next clamp lights, so she can speak
+arrival = 7.0
+rest = [1.9, 1.4, 1.0]    # pause between attacks, by stage
+lance_aim = 1.5           # the line follows the jet...
+lance_hold = 0.65         # ...then stays put, as a warning...
+lance_fire = 1.4          # ...then burns
+lance_width = 24
+lance_turn = 16
+lance_damage = 170        # a second
+bloom_charge = 1.9
+bloom_radius = [230, 270, 310]
+bloom_damage = 90
+petals = 20
+petal_speed = 125
+petal_damage = 16
+gale_charge = 1.5
+gale_time = 2.4
+gale_sweep = 220          # degrees the wind turns through
+gale_width = 52
+gale_reach = 620
+gale_damage = 18
+gale_throw = 560
+gale_tumble = 1.3         # seconds out of control
+wall_damage = 34          # for hitting the wall while out of control
+stars = [6, 8, 10]
+star_fuse = 1.7
+star_radius = 50
+star_damage = 60
+star_scatter = 270
+stars_every = 7.0         # stage three: they also fall during other attacks
+breach = 12.0             # from her defeat to the run
+
+[escape]
+length = 9200
+outside = 7200            # where the tower wall ends
+half_width = 165
+half_width_outside = 380
+front_speed = 1.05        # as a multiple of the jet's maximum speed
+front_start = 420         # how far back the blast begins...
+front_leash = 245         # ...and the furthest it ever falls behind
+debris_gap = 118
+debris_hull = 18
+debris_radius = 21
+debris_damage = 22

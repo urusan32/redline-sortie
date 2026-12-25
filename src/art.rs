@@ -32,6 +32,8 @@ pub mod pal {
     pub const YELLOW: Color = c(0xf8cc46);
     pub const VIOLET: Color = c(0x7c3a9c);
     pub const ORCHID: Color = c(0xc878dc);
+    pub const LEAF: Color = c(0x6c9648);
+    pub const CRAG: Color = c(0x574d4b);
     pub const LOAM: Color = c(0x5b4030);
     pub const SAND: Color = c(0xd8c08c);
 }
@@ -53,12 +55,36 @@ sprites! {
     "mast_dish", "pad", "pad_forward", "pad_closed", "hangar", "rubble_bay", "rubble_mast",
     "rubble_flak", "rubble_pad", "rubble_small", "missile", "bomb", "gun_base", "gun_top", "sam_base",
     "sam_top", "seeker", "fuel", "scrap", "generator", "crater_soil", "crater_rock", "crater_tarmac",
-    "crater_forest", "bridge_gone",
+    "crater_forest", "bridge_gone", "serpent_see", "serpent_hear", "serpent_speak", "serpent_see_open",
+    "serpent_hear_open", "serpent_speak_open", "serpent_body_see", "serpent_body_hear", "serpent_body_speak",
+    "terra", "terra_sway", "terra_cast", "terra_sweep", "talon", "pod", "clamp", "debris_a", "debris_b", "deck",
+    "platform",
 }
 
 /// Sprites that point somewhere, drawn nose up and turned in code.
-const TURNING: [&str; 11] =
-    ["kestrel", "bulwark", "dart", "mule", "buggy", "truck", "flak_gun", "missile", "gun_top", "sam_top", "seeker"];
+const TURNING: [&str; 21] = [
+    "kestrel",
+    "bulwark",
+    "dart",
+    "mule",
+    "buggy",
+    "truck",
+    "flak_gun",
+    "missile",
+    "gun_top",
+    "sam_top",
+    "seeker",
+    "talon",
+    "serpent_see",
+    "serpent_hear",
+    "serpent_speak",
+    "serpent_see_open",
+    "serpent_hear_open",
+    "serpent_speak_open",
+    "serpent_body_see",
+    "serpent_body_hear",
+    "serpent_body_speak",
+];
 
 struct Sprite {
     tex: Texture2D,

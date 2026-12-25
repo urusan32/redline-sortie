@@ -261,6 +261,64 @@ Beats 5, 7 and 8 have no set time; the player decides when to attack.
 - **Jet lost:** minus 500 each.
 - **Ranks:** S from 17,000, A from 14,500, B from 12,000, C from 9,000, otherwise D.
 
+## Final battles
+
+Two boss fights, each a standalone mission on the title menu for now. They will
+move into the story later. Numbers are in `data/finale.toml`.
+
+**The place.** A round arena, 1,800 units across, inside a launch tower. The
+Combine's battle platform is clamped to its floor.
+
+**The jet** is an upgraded Kestrel or Bulwark. There is no pad in range, so the
+fuel tether is replaced for these missions only:
+
+- There is no fuel gauge. The afterburner has a 3 s charge that refills in 7 s.
+- The cannon never runs dry, so there is always something to do.
+- The wingman, Pryce, crosses the arena about every 11 s and drops a pod with 5
+  missiles, 4 bombs and some repairs. Fetching it means leaving a good position,
+  which is the old supply decision made smaller. Stocks do not refill by
+  themselves: waiting would then be the best tactic.
+- Bombs burst in the air on whatever is below, so a pass over the boss is the
+  strongest attack and the most dangerous.
+- When the jet is lost, the current phase starts again. The serpent's masks mend
+  by 40%, and those already broken stay broken.
+
+### The Combine's machine
+
+Three machines join into one serpent, about 960 units long. Each section has a
+mask, a weapon, and a sense that it takes from the player for 6 s at a time.
+
+| Mask | Takes away | Weapon |
+| --- | --- | --- |
+| See No Evil | The lights, except near the jet | Rings of molten shot |
+| Hear No Evil | Radar and missile warning | Homing missiles |
+| Speak No Evil | Radio and missile lock | Strikes on where the jet is heading; any change of course beats them |
+
+- It weaves after the player, then either rears up and lunges or coils round
+  them, firing inward. Both have a warning. Only the lunge bites: touching the
+  body is harmless, as with every other plane.
+- Hits on a mask count in full, and hits on its body for 35%.
+- Breaking a mask ends its power, uncovers the face and sheds five segments. With
+  all three off, the whole machine shares one hull and fights faster.
+
+### Terra
+
+1. **The clamps.** The player cuts five clamps, one at a time, while she talks.
+2. **Three stages.** Her attacks are slow, plainly marked and very damaging. She
+   takes 45% of a missile's damage and half of the cannon's.
+
+| Attack | Warning | How to avoid it |
+| --- | --- | --- |
+| Sunbeams, one more each stage | A line follows the jet, then holds still and blinks | Move once it holds |
+| Bloom, a burst all round her | A growing circle | Get outside it |
+| Wind, sweeping most of a circle | A pale wedge with arrows | Turn the way it turns, or get far away |
+| Falling light | Circles on the floor | Fly between them |
+
+   The wind throws the jet out of control for 1.3 s. Hitting the wall then hurts.
+3. **The run.** Her body holds twelve grams of antimatter, about half a megaton.
+   The player flies down a 9,200-unit shaft and out into open sky with the blast
+   behind, shooting or dodging the wreckage.
+
 ## Story and voices
 
 Story stays in the briefing, radio calls, respawns and debrief. It never stops
@@ -271,6 +329,9 @@ play. The player character does not speak.
 | The Elder | Tells the story, years later | Unhurried and dry |
 | Jo | Crew chief, on the radio | Quick and practical |
 | ??? | An unknown controller who calls in the convoy | Calm and exact |
+
+The final battles add Terra, Pryce, and the Combine's three machines: Crucible,
+Ledger and Bellwether.
 
 - The Elder never talks over combat. When the jet goes down, she corrects
   herself and tells that part again.
@@ -345,10 +406,15 @@ The current sound and music are placeholders too.
 
 ## Status and roadmap
 
-Done: flight, combat, the tether, and Level 1 from briefing to debrief.
+Done: flight, combat, the tether, Level 1 from briefing to debrief, and the two
+final battles as standalone missions.
 It has been played on a Steam Deck, as a non-Steam game.
 
 **To tune next**
+
+- **The final battles.** Nobody has played them yet. An autopilot beats the serpent
+  in 3 to 4.5 minutes, losing 0 to 5 jets, and Terra in 4 to 5.5 minutes, losing 0
+  to 5. It aims perfectly but does not dodge ordinary shots.
 
 - **Difficulty.** An autopilot taking one primary target every 45 s wins in about
   8 minutes and loses 1 to 6 jets. It never dodges, so a person may do better.
@@ -369,7 +435,7 @@ It has been played on a Steam Deck, as a non-Steam game.
 - A HUD strip in the Steam Deck's letterbox.
 - A packaged Steam release.
 
-**Out of scope for now:** missions beyond Level 1, more jets, saving, and
+**Out of scope for now:** missions between Level 1 and the final battles, more jets, saving, and
 multiplayer.
 
 **Settled:** slowing down over a pad is enough to land; one tuned difficulty;
@@ -377,7 +443,7 @@ Rust with macroquad.
 
 **Open**
 
-- Is "Redline Sortie" the final title?
+- Is "Redline Sortie" the final title? The user is considering "Guns Over Varn".
 - Who writes the music, or is it licensed?
 - Full voice acting, or text over radio static?
 

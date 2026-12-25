@@ -5,6 +5,7 @@
 
 pub mod autopilot;
 pub mod data;
+pub mod finale;
 pub mod level;
 pub mod radio;
 pub mod world;

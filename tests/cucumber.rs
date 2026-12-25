@@ -4,6 +4,7 @@ use cucumber::{World as _, given, then, when};
 use glam::{Vec2, vec2};
 use redline_sortie::{
     data::{Defs, JetKind},
+    finale::{Act, Event as Beat, Finale, Foe, Phase, Pod, SENSES, Seg},
     level::{Level, Surface},
     world::*,
 };
@@ -19,6 +20,10 @@ struct Game {
     strayed: bool,
     /// Where the last bomb of a scenario fell.
     bombed: Vec2,
+    /// The final battle, for the scenarios about it.
+    finale: Option<Finale>,
+    /// Segments the machine started with, or whether a round was fired last.
+    before: usize,
 }
 
 impl std::fmt::Debug for Game {
@@ -30,7 +35,7 @@ impl std::fmt::Debug for Game {
 impl Game {
     fn new() -> Self {
         let w = World::new(Arc::new(Defs::load()), Arc::new(Level::load()), JetKind::Kestrel, 1);
-        Self { w, seen: vec![], fell_at: Vec2::ZERO, strayed: false, bombed: Vec2::ZERO }
+        Self { w, seen: vec![], fell_at: Vec2::ZERO, strayed: false, bombed: Vec2::ZERO, finale: None, before: 0 }
     }
 
     fn board(&mut self, name: &str) {
@@ -621,6 +626,240 @@ fn mission_is(g: &mut Game, how: String) {
         _ => Outcome::Playing,
     };
     assert_eq!(g.w.outcome, want, "{g:?}");
+}
+
+// --- the final battles --------------------------------------------------------
+
+impl Game {
+    fn f(&mut self) -> &mut Finale {
+        self.finale.as_mut().expect("a final battle")
+    }
+
+    fn battle(&mut self, foe: Foe) {
+        self.finale = Some(Finale::new(self.w.defs.clone(), JetKind::Kestrel, foe, 1));
+    }
+
+    /// Steps the battle with nothing able to hurt the jet.
+    fn pass(&mut self, seconds: f32, input: Input) {
+        for _ in 0..(seconds / DT).round() as usize {
+            self.f().jet.shield = 1.0;
+            self.f().step(input);
+        }
+    }
+
+    fn bomb_at(&mut self, pos: Vec2) {
+        self.f().bombs.push(Bomb { pos, vel: Vec2::ZERO, timer: 0.0, hostile: false });
+        self.pass(DT, Input::default());
+    }
+}
+
+fn sense(name: &str) -> usize {
+    SENSES.iter().position(|s| format!("{s:?}") == name).expect("a sense")
+}
+
+#[given("the machine in flight with its masks on")]
+fn machine(g: &mut Game) {
+    g.battle(Foe::Serpent);
+    while g.f().phase != Phase::Masks {
+        g.pass(DT, Input::default());
+    }
+    g.before = g.f().serpent.segs.len();
+}
+
+#[given(regex = r#"^the "(\w+)" mask at half strength$"#)]
+fn mask_half(g: &mut Game, name: String) {
+    let full = g.w.defs.finale.serpent.mask;
+    g.f().serpent.masks[sense(&name)] = full * 0.5;
+}
+
+#[when(regex = r#"^the "(\w+)" mask breaks$"#)]
+fn mask_breaks(g: &mut Game, name: String) {
+    let i = sense(&name);
+    g.f().serpent.masks[i] = 1.0;
+    // The others are out of the way, so only this one is hit.
+    let keep: Vec<f32> = g.f().serpent.masks.to_vec();
+    let at = g.f().serpent.segs.iter().find(|s: &&Seg| s.owner == i && s.face).unwrap().pos;
+    g.bomb_at(at);
+    if g.f().phase == Phase::Masks {
+        for k in (0..3).filter(|&k| k != i) {
+            g.f().serpent.masks[k] = keep[k];
+        }
+    }
+}
+
+#[then(regex = r"^the machine is (\d+) segments shorter$")]
+fn shorter(g: &mut Game, n: usize) {
+    assert_eq!(g.before - g.f().serpent.segs.len(), n);
+}
+
+#[then(regex = r"^(\d+) masks are left$")]
+fn masks_left(g: &mut Game, n: usize) {
+    assert_eq!(g.f().serpent.masks.iter().filter(|m| **m > 0.0).count(), n);
+}
+
+#[then(regex = r#"^the "(\w+)" mask is at (\d+) percent$"#)]
+fn mask_at(g: &mut Game, name: String, percent: f32) {
+    let share = g.f().serpent.masks[sense(&name)] / g.w.defs.finale.serpent.mask;
+    assert!((share * 100.0 - percent).abs() < 1.0, "{share}");
+}
+
+#[when("the jet is lost and comes back")]
+fn lost_and_back(g: &mut Game) {
+    g.f().jet.state = JetState::Down { timer: 0.1 };
+    comes_back(g);
+}
+
+#[when("the jet comes back")]
+fn comes_back(g: &mut Game) {
+    while !g.f().flying() {
+        g.f().step(Input::default());
+    }
+}
+
+#[then(regex = r#"^the battle phase is "(\w+)"$"#)]
+fn phase_is(g: &mut Game, name: String) {
+    assert_eq!(format!("{:?}", g.f().phase), name);
+}
+
+#[when(regex = r#"^it takes away "(\w+)" while the jet has a target ahead$"#)]
+fn takes_away(g: &mut Game, name: String) {
+    let f = g.f();
+    f.serpent.denial = Some((SENSES[sense(&name)], 6.0));
+    f.jet.pos = vec2(0.0, 600.0);
+    for _ in 0..60 {
+        let f = g.f();
+        f.jet.heading = angle_of(f.targets()[0].1 - f.jet.pos);
+        g.pass(DT, Input::default());
+    }
+}
+
+#[then(regex = r"^the jet (can|cannot) lock on$")]
+fn locks(g: &mut Game, how: String) {
+    assert_eq!(g.f().lock.is_some_and(|l| l.1 >= 1.0), how == "can");
+}
+
+#[given("the jet has nothing left")]
+fn nothing_left(g: &mut Game) {
+    (g.f().jet.missiles, g.f().jet.bombs) = (0, 0);
+}
+
+#[when("the jet flies through a pod")]
+fn through_pod(g: &mut Game) {
+    let pos = g.f().jet.pos;
+    g.f().pods.push(Pod { pos, life: 9.0 });
+    g.pass(DT, Input::default());
+}
+
+#[then(regex = r"^it has (\d+) missiles and (\d+) bombs$")]
+fn it_has(g: &mut Game, missiles: u32, bombs: u32) {
+    assert_eq!((g.f().jet.missiles, g.f().jet.bombs), (missiles, bombs));
+}
+
+#[when(regex = r"^the jet fires for (\d+) seconds$")]
+fn fires(g: &mut Game, seconds: f32) {
+    g.pass(seconds, Input { fire: true, turn: 1.0, ..Default::default() });
+    g.before = 0;
+    for _ in 0..30 {
+        g.pass(DT, Input { fire: true, ..Default::default() });
+        g.before += g.f().events.contains(&Beat::CannonFired) as usize;
+    }
+}
+
+#[then("rounds are still leaving the gun")]
+fn still_firing(g: &mut Game) {
+    assert!(g.before > 0);
+}
+
+#[given("the platform on its clamps")]
+fn on_clamps(g: &mut Game) {
+    g.battle(Foe::Terra);
+}
+
+#[when(regex = r"^(\d+) seconds pass$")]
+fn seconds_pass(g: &mut Game, seconds: f32) {
+    g.pass(seconds, Input::default());
+}
+
+#[then(regex = r"^(\d+) clamps? (?:is|are) lit$")]
+fn clamps_lit(g: &mut Game, n: usize) {
+    assert_eq!(g.f().clamps.iter().filter(|c| c.lit && c.hull > 0.0).count(), n);
+}
+
+#[when("all five clamps are cut")]
+fn cut_all(g: &mut Game) {
+    for _ in 0..5 {
+        g.pass(8.0, Input::default());
+        let at = g.f().clamps.iter().find(|c| c.lit && c.hull > 0.0).expect("a lit clamp").pos;
+        g.bomb_at(at);
+    }
+    g.pass(8.0, Input::default());
+}
+
+#[given("Terra in her first stage")]
+fn first_stage(g: &mut Game) {
+    on_clamps(g);
+    cut_all(g);
+    while g.f().phase != Phase::Fight(0) {
+        g.pass(DT, Input::default());
+    }
+}
+
+#[when("a missile hits her")]
+fn missile_hits(g: &mut Game) {
+    let pos = g.f().terra.pos;
+    g.f().missiles.push(Missile { pos, vel: Vec2::ZERO, heading: 0.0, life: 1.0, target: 0 });
+    g.pass(DT, Input::default());
+    assert!(g.f().events.iter().any(|e| matches!(e, Beat::Shrug { .. })));
+}
+
+#[then(regex = r"^she has lost less than (\d+) percent of the stage$")]
+fn barely_marked(g: &mut Game, percent: f32) {
+    let lost = 1.0 - g.f().terra.hull / g.w.defs.finale.terra.hull;
+    assert!(lost > 0.0 && lost * 100.0 < percent, "{lost}");
+}
+
+#[when("the wind passes over the jet")]
+fn wind_passes(g: &mut Game) {
+    let time = g.w.defs.finale.terra.gale_charge;
+    let f = g.f();
+    f.jet.shield = 0.0;
+    f.jet.pos = f.terra.pos + vec2(300.0, 0.0);
+    f.terra.act = Act::Gale { time, angle: 0.0, dir: 1.0, caught: false };
+    f.step(Input::default());
+}
+
+#[then("the jet is out of control")]
+fn out_of_control(g: &mut Game) {
+    assert!(g.f().tumble > 0.0);
+    let before = g.f().jet.heading;
+    g.f().step(Input { turn: -1.0, ..Default::default() });
+    assert!(angle_diff(before, g.f().jet.heading) > 0.0, "the stick still works");
+}
+
+#[given("the run from the blast")]
+fn the_run(g: &mut Game) {
+    first_stage(g);
+    while g.f().phase != Phase::Escape {
+        g.f().terra.hull = 1.0;
+        let at = g.f().terra.pos;
+        g.bomb_at(at);
+    }
+}
+
+#[when("the jet throttles back until it is lost")]
+fn dawdles(g: &mut Game) {
+    for _ in 0..(30.0 / DT) as usize {
+        g.f().step(Input { throttle: -1.0, ..Default::default() });
+        if !g.f().flying() {
+            return;
+        }
+    }
+    panic!("the blast never caught it");
+}
+
+#[then("the jet is at the start of the run")]
+fn at_start(g: &mut Game) {
+    assert!(g.f().jet.pos.x < 50.0, "{:?}", g.f().jet.pos);
 }
 
 fn main() {

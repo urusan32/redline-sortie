@@ -8,6 +8,7 @@ use crate::view;
 use macroquad::prelude::*;
 use redline_sortie::{
     data::{Defs, JetDef, JetKind, Voice},
+    finale::{Finale, Foe},
     level::Level,
     radio::{debrief, read_time},
     world::{ScoreSheet, World},
@@ -147,7 +148,8 @@ impl Briefing {
             }
         }
         if self.picking {
-            self.draw_jets(art, defs, hints);
+            let jets = JETS.map(|k| defs.jets.get(k));
+            draw_jets(art, jets, true, self.pick, self.time, self.chosen.is_none().then_some(hints));
             if let Some(reel) = &self.chosen
                 && let Some(id) = reel.id()
             {
@@ -160,49 +162,119 @@ impl Briefing {
             art.right(&format!("[{}] Next   [{}] Skip", hints.go, hints.back), W - 6.0, 6.0, pal::STEEL, 1.0);
         }
     }
+}
 
-    fn draw_jets(&self, art: &Art, defs: &Defs, hints: &Hints) {
-        draw_rectangle(0.0, 0.0, W, H, fade(pal::INK, 0.72));
-        art.centred("CHOOSE YOUR JET", W / 2.0, 22.0, pal::WHITE, 2.0);
-        for (i, kind) in JETS.into_iter().enumerate() {
-            let d = defs.jets.get(kind);
-            let on = i == self.pick;
-            let (x, y) = (62.0 + i as f32 * 266.0, 56.0);
-            draw_rectangle(x - 2.0, y - 2.0, 254.0, 224.0, if on { pal::YELLOW } else { pal::SLATE });
-            draw_rectangle(x, y, 250.0, 220.0, pal::INK);
-            draw_rectangle(x, y, 250.0, 84.0, if on { pal::NAVY } else { pal::PLUM });
-            let heading = if on { self.time * 0.8 } else { -std::f32::consts::FRAC_PI_2 };
-            art.sprite(&d.sprite, vec2(x + 125.0, y + 42.0), heading, WHITE, 2.0);
-            art.text(&d.name, x + 10.0, y + 92.0, pal::WHITE, 2.0);
-            art.text(&d.role, x + 10.0, y + 112.0, pal::SILVER, 1.0);
-            draw_stats(art, d, x + 10.0, y + 128.0, on);
-        }
-        if self.chosen.is_none() {
-            art.centred(
-                &format!("[{}] Choose   [{}] Fly", hints.sideways, hints.go),
-                W / 2.0,
-                H - 40.0,
-                pal::YELLOW,
-                1.0,
-            );
-        }
+/// The jet select. `jets` are in the order of [`JETS`].
+fn draw_jets(art: &Art, jets: [&JetDef; 2], fuel: bool, pick: usize, time: f32, choosing: Option<&Hints>) {
+    draw_rectangle(0.0, 0.0, W, H, fade(pal::INK, 0.72));
+    art.centred("CHOOSE YOUR JET", W / 2.0, 22.0, pal::WHITE, 2.0);
+    for (i, d) in jets.into_iter().enumerate() {
+        let on = i == pick;
+        let (x, y) = (62.0 + i as f32 * 266.0, 56.0);
+        draw_rectangle(x - 2.0, y - 2.0, 254.0, 224.0, if on { pal::YELLOW } else { pal::SLATE });
+        draw_rectangle(x, y, 250.0, 220.0, pal::INK);
+        draw_rectangle(x, y, 250.0, 84.0, if on { pal::NAVY } else { pal::PLUM });
+        let heading = if on { time * 0.8 } else { -std::f32::consts::FRAC_PI_2 };
+        art.sprite(&d.sprite, vec2(x + 125.0, y + 42.0), heading, WHITE, 2.0);
+        art.text(&d.name, x + 10.0, y + 92.0, pal::WHITE, 2.0);
+        art.text(&d.role, x + 10.0, y + 112.0, pal::SILVER, 1.0);
+        draw_stats(art, d, jets, fuel, x + 10.0, y + 128.0, on);
+    }
+    if let Some(hints) = choosing {
+        art.centred(&format!("[{}] Choose   [{}] Fly", hints.sideways, hints.go), W / 2.0, H - 40.0, pal::YELLOW, 1.0);
     }
 }
 
-fn draw_stats(art: &Art, d: &JetDef, x: f32, y: f32, on: bool) {
+fn draw_stats(art: &Art, d: &JetDef, jets: [&JetDef; 2], fuel: bool, x: f32, y: f32, on: bool) {
+    // Bars are relative to the better jet of the two.
+    let of = |get: fn(&JetDef) -> f32| get(d) / (1.06 * jets.map(get).into_iter().fold(0.0, f32::max));
     let rows = [
-        ("Speed", d.max_speed / 320.0, format!("{:.0}", d.max_speed)),
-        ("Turning", d.turn_rate / 220.0, format!("{:.0}", d.turn_rate)),
-        ("Hull", d.hull / 170.0, format!("{:.0}", d.hull)),
-        ("Fuel", d.fuel / 200.0, format!("{:.0}s", d.fuel)),
-        ("Missiles", d.missiles as f32 / 13.0, d.missiles.to_string()),
-        ("Bombs", d.bombs as f32 / 10.0, d.bombs.to_string()),
+        ("Speed", of(|j| j.max_speed), format!("{:.0}", d.max_speed)),
+        ("Turning", of(|j| j.turn_rate), format!("{:.0}", d.turn_rate)),
+        ("Hull", of(|j| j.hull), format!("{:.0}", d.hull)),
+        ("Fuel", of(|j| j.fuel), format!("{:.0}s", d.fuel)),
+        ("Missiles", of(|j| j.missiles as f32), d.missiles.to_string()),
+        ("Bombs", of(|j| j.bombs as f32), d.bombs.to_string()),
     ];
-    for (i, (name, full, value)) in rows.into_iter().enumerate() {
+    for (i, (name, full, value)) in rows.into_iter().filter(|r| fuel || r.0 != "Fuel").enumerate() {
         let y = y + i as f32 * 14.0;
         art.text(name, x, y, pal::SILVER, 1.0);
         view::bar(vec2(x + 56.0, y + 2.0), 136.0, full, if on { pal::SKY } else { pal::STEEL });
         art.text(&value, x + 204.0, y, pal::WHITE, 1.0);
+    }
+}
+
+// --- the final battles -------------------------------------------------------
+
+/// Choosing a jet, with nobody on the radio to remark on it.
+pub struct Hangar {
+    pub foe: Foe,
+    pick: usize,
+    time: f32,
+}
+
+impl Hangar {
+    pub fn new(foe: Foe, pick: JetKind) -> Self {
+        Self { foe, pick: JETS.iter().position(|&j| j == pick).unwrap_or(0), time: 0.0 }
+    }
+
+    pub fn update(&mut self, c: &Controls, dt: f32, audio: &mut Audio) -> Next {
+        self.time += dt;
+        audio.beds(&[(Loop::Calm, 0.4), (Loop::Wind, 0.4)], 0.8);
+        if c.left || c.right {
+            self.pick = 1 - self.pick;
+            audio.play("ui_move");
+        }
+        if c.confirm {
+            audio.play("ui_ok");
+            return Next::Fly(JETS[self.pick]);
+        }
+        if c.back { Next::Menu } else { Next::Stay }
+    }
+
+    pub fn draw(&self, art: &Art, defs: &Defs, hints: &Hints) {
+        draw_texture(&art.dusk, 0.0, 0.0, WHITE);
+        let jets = JETS.map(|k| defs.upgraded(k));
+        draw_jets(art, [&jets[0], &jets[1]], false, self.pick, self.time, Some(hints));
+        let what = "No pads and no fuel to watch. The cannon never runs dry. Burner recharges.";
+        art.centred(what, W / 2.0, H - 58.0, pal::ICE, 1.0);
+    }
+}
+
+/// How a final battle went.
+pub struct Aftermath {
+    pub foe: Foe,
+    pub kind: JetKind,
+    clock: f32,
+    losses: u32,
+    time: f32,
+}
+
+impl Aftermath {
+    pub fn new(f: &Finale) -> Self {
+        Self { foe: f.foe, kind: f.kind, clock: f.clock, losses: f.losses, time: 0.0 }
+    }
+
+    pub fn update(&mut self, c: &Controls, dt: f32, audio: &mut Audio) -> After {
+        self.time += dt;
+        audio.beds(&[(Loop::Calm, 0.5), (Loop::Wind, 0.5)], 1.5);
+        match (self.time > 1.0 && c.confirm, self.time > 1.0 && c.back) {
+            (true, _) => After::Again,
+            (_, true) => After::Menu,
+            _ => After::Stay,
+        }
+    }
+
+    pub fn draw(&self, art: &Art, hints: &Hints) {
+        draw_texture(&art.dusk, 0.0, 0.0, WHITE);
+        draw_rectangle(0.0, 0.0, W, H, fade(pal::INK, 0.55));
+        let title = if self.foe == Foe::Serpent { "THE MACHINE IS DOWN" } else { "THE PLATFORM IS AWAY" };
+        art.centred(title, W / 2.0, 96.0, pal::WHITE, 3.0);
+        let t = self.clock as i32;
+        art.centred(&format!("Time {:02}:{:02}", t / 60, t % 60), W / 2.0, 154.0, pal::SAND, 2.0);
+        art.centred(&format!("Jets lost {}", self.losses), W / 2.0, 178.0, pal::SAND, 2.0);
+        let keys = format!("[{}] Fight again   [{}] Menu", hints.go, hints.back);
+        art.centred(&keys, W / 2.0, H - 60.0, pal::YELLOW, 1.0);
     }
 }
 

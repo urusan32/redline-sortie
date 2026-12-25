@@ -9,8 +9,9 @@ Steam Deck.
 
 ![Title screen](docs/title.png)
 
-**Status: early draft.** The menu and Level 1, Varn Valley, are playable from
-briefing to debrief. The art and sound are placeholders, and the balance is
+**Status: early draft.** Level 1, Varn Valley, is playable from briefing to
+debrief, and the two final battles can be played from the title menu (they give
+away the ending). The art and sound are placeholders, and the balance is
 still being tuned from playtesting.
 
 ## Play
@@ -88,6 +89,12 @@ Destroy all eight launch bays and the radar mast on the east bank, then land.
 - **Watch for bombers.** They come in growing waves, with time between them to
   attack. Every launch bay you destroy thins the waves and the fighters. Lose every pad and your next crash ends the mission.
 
+### The final battles
+
+There are no pads or fuel here, and the cannon never runs dry. Your wingman drops blue
+pods with missiles, bombs and repairs: fly through them. Bombs burst in the air, so
+drop them as you pass over the enemy. If you go down, the current phase starts again.
+
 ![Bombing the flak line at the bridge](docs/flak-line.png)
 
 ## Change things
@@ -99,6 +106,7 @@ tree, it reads these files at startup, so restart to see an edit:
 | --- | --- |
 | Speeds, damage, hull, enemy behaviour | `data/jets.toml`, `weapons.toml`, `enemies.toml` |
 | Event timing, scoring, ranks | `data/level1.toml` |
+| The final battles | `data/finale.toml` |
 | Dialogue (the full script, with when each line plays) | `data/script.toml` |
 | The map | `assets/maps/varn.tmx`, in [Tiled](https://www.mapeditor.org/) |
 | Art and sound | Save a file of the same name over the one in `assets/` |

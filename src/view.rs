@@ -1,6 +1,7 @@
 //! Draws the world: terrain, units, effects and the two kinds of map.
 
 use crate::art::{Art, H, W, fade, pal};
+use crate::fx::{Fx, Look, Particle};
 use crate::hud;
 use macroquad::prelude::*;
 use redline_sortie::{
@@ -8,23 +9,6 @@ use redline_sortie::{
     world::{Convoy, Event, JetState, Kind, PadState, World, Wreck, heading_vec, plane_radius},
 };
 use std::f32::consts::TAU;
-
-struct Particle {
-    pos: Vec2,
-    vel: Vec2,
-    age: f32,
-    life: f32,
-    size: f32,
-    look: Look,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Look {
-    Fire,
-    Smoke,
-    Spark,
-    Ring,
-}
 
 struct Scorch {
     pos: Vec2,
@@ -37,37 +21,14 @@ pub struct View {
     lead: Vec2,
     cam: Vec2,
     shake: f32,
-    particles: Vec<Particle>,
+    fx: Fx,
     scorches: Vec<Scorch>,
     time: f32,
-    seed: u32,
 }
 
 impl View {
     pub fn new(w: &World) -> Self {
-        Self { lead: Vec2::ZERO, cam: w.jet.pos, shake: 0.0, particles: vec![], scorches: vec![], time: 0.0, seed: 7 }
-    }
-
-    fn rnd(&mut self) -> f32 {
-        self.seed = self.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (self.seed >> 8) as f32 / (1 << 24) as f32
-    }
-
-    fn burst(&mut self, pos: Vec2, n: usize, speed: f32, size: f32, life: f32, look: Look) {
-        for _ in 0..n {
-            let a = self.rnd() * TAU;
-            let v = speed * (0.25 + 0.75 * self.rnd());
-            let (life, size) = (life * (0.6 + 0.4 * self.rnd()), size * (0.6 + 0.4 * self.rnd()));
-            self.particles.push(Particle { pos, vel: heading_vec(a) * v, age: 0.0, life, size, look });
-        }
-    }
-
-    fn explosion(&mut self, pos: Vec2, power: f32) {
-        let ring = Particle { pos, vel: Vec2::ZERO, age: 0.0, life: 0.3, size: 26.0 * power, look: Look::Ring };
-        self.particles.push(ring);
-        self.burst(pos, (7.0 * power) as usize, 46.0 * power, 9.0 * power.sqrt(), 0.55, Look::Fire);
-        self.burst(pos, (5.0 * power) as usize, 24.0 * power, 10.0 * power.sqrt(), 1.3, Look::Smoke);
-        self.burst(pos, (9.0 * power) as usize, 170.0, 1.0, 0.45, Look::Spark);
+        Self { lead: Vec2::ZERO, cam: w.jet.pos, shake: 0.0, fx: Fx::new(), scorches: vec![], time: 0.0 }
     }
 
     fn scorch(&mut self, w: &World, pos: Vec2, size: f32) {
@@ -86,66 +47,59 @@ impl View {
         self.time += dt;
         for e in &w.events {
             match *e {
-                Event::Hit { pos } => self.burst(pos, 3, 90.0, 1.0, 0.2, Look::Spark),
+                Event::Hit { pos } => self.fx.burst(pos, 3, 90.0, 1.0, 0.2, Look::Spark),
                 Event::PlayerHit { pos, damage } => {
-                    self.burst(pos, 5, 110.0, 1.0, 0.3, Look::Spark);
+                    self.fx.burst(pos, 5, 110.0, 1.0, 0.3, Look::Spark);
                     self.shake = self.shake.max(1.5 + damage * 0.12);
                 }
-                Event::MissileHit { pos } => self.explosion(pos, 0.8),
+                Event::MissileHit { pos } => self.fx.explosion(pos, 0.8),
                 Event::BombHit { pos } => {
-                    self.explosion(pos, 1.7);
+                    self.fx.explosion(pos, 1.7);
                     if pos.distance(w.jet.pos) < 400.0 {
                         self.shake = self.shake.max(2.5);
                     }
                 }
-                Event::SamFired { pos } => self.burst(pos, 8, 50.0, 6.0, 0.7, Look::Smoke),
-                Event::SeekerBurst { pos } => self.explosion(pos, 0.7),
-                Event::FlakFired { pos } => self.burst(pos, 4, 60.0, 4.0, 0.4, Look::Smoke),
+                Event::SamFired { pos } => self.fx.burst(pos, 8, 50.0, 6.0, 0.7, Look::Smoke),
+                Event::SeekerBurst { pos } => self.fx.explosion(pos, 0.7),
+                Event::FlakFired { pos } => self.fx.burst(pos, 4, 60.0, 4.0, 0.4, Look::Smoke),
                 Event::Destroyed { kind, pos } => match kind {
                     Kind::Bay | Kind::Mast | Kind::Fuel => {
                         for i in 0..7 {
-                            let off = vec2(self.rnd() - 0.5, self.rnd() - 0.5) * 60.0;
-                            self.explosion(pos + off, 1.2 + (i % 3) as f32 * 0.4);
+                            let off = vec2(self.fx.rnd() - 0.5, self.fx.rnd() - 0.5) * 60.0;
+                            self.fx.explosion(pos + off, 1.2 + (i % 3) as f32 * 0.4);
                         }
                         self.scorch(w, pos, 42.0);
                         self.shake = self.shake.max(7.0);
                     }
                     Kind::Flak | Kind::Battery | Kind::Gun | Kind::Sam | Kind::Scrap | Kind::Generator => {
-                        self.explosion(pos, 1.9);
+                        self.fx.explosion(pos, 1.9);
                         self.scorch(w, pos, 24.0);
                         self.shake = self.shake.max(3.5);
                     }
                     Kind::Mule => {
-                        self.explosion(pos, 2.2);
+                        self.fx.explosion(pos, 2.2);
                         self.scorch(w, pos, 18.0);
                         self.shake = self.shake.max(3.0);
                     }
                     Kind::Buggy | Kind::Truck => {
-                        self.explosion(pos, 1.3);
+                        self.fx.explosion(pos, 1.3);
                         self.scorch(w, pos, 13.0);
                     }
-                    Kind::Dart => self.explosion(pos, 1.2),
+                    Kind::Dart => self.fx.explosion(pos, 1.2),
                 },
                 Event::PlayerDown { pos, .. } => {
-                    self.explosion(pos, 2.4);
+                    self.fx.explosion(pos, 2.4);
                     self.scorch(w, pos, 20.0);
                     self.shake = 8.0;
                 }
                 Event::PadLost { pad } => {
-                    self.explosion(w.pads[pad].pos, 3.0);
+                    self.fx.explosion(w.pads[pad].pos, 3.0);
                     self.scorch(w, w.pads[pad].pos, 44.0);
                 }
                 Event::Respawned => self.lead = Vec2::ZERO,
                 Event::Bounced { pos, player } => {
-                    self.burst(pos, 8, 130.0, 1.0, 0.35, Look::Spark);
-                    self.particles.push(Particle {
-                        pos,
-                        vel: Vec2::ZERO,
-                        age: 0.0,
-                        life: 0.25,
-                        size: 18.0,
-                        look: Look::Ring,
-                    });
+                    self.fx.burst(pos, 8, 130.0, 1.0, 0.35, Look::Spark);
+                    self.fx.push(Particle { pos, vel: Vec2::ZERO, age: 0.0, life: 0.25, size: 18.0, look: Look::Ring });
                     if player {
                         self.shake = self.shake.max(2.0);
                     }
@@ -170,15 +124,10 @@ impl View {
             }
             puffs.extend(w.missiles.iter().chain(&w.seekers).map(|m| (m.pos - heading_vec(m.heading) * 8.0, 2.5, 0.5)));
             for (pos, size, life) in puffs {
-                self.particles.push(Particle { pos, vel: Vec2::ZERO, age: 0.0, life, size, look: Look::Smoke });
+                self.fx.push(Particle { pos, vel: Vec2::ZERO, age: 0.0, life, size, look: Look::Smoke });
             }
         }
-        for p in &mut self.particles {
-            p.age += dt;
-            p.pos += p.vel * dt;
-            p.vel *= 1.0 - 3.0 * dt;
-        }
-        self.particles.retain(|p| p.age < p.life);
+        self.fx.update(dt);
 
         let lead = if w.jet.vel.length_squared() > 1.0 { w.jet.vel.normalize() * 80.0 } else { Vec2::ZERO };
         if !matches!(w.jet.state, JetState::Down { .. }) {
@@ -194,7 +143,7 @@ impl View {
     pub fn draw(&mut self, art: &Art, w: &World, ahead: f32) {
         let half = vec2(W, H) / 2.0;
         let size = w.level.size();
-        let shake = vec2(self.rnd() - 0.5, self.rnd() - 0.5) * 2.0 * self.shake;
+        let shake = vec2(self.fx.rnd() - 0.5, self.fx.rnd() - 0.5) * 2.0 * self.shake;
         let drift = if w.flying() { w.jet.vel * ahead } else { Vec2::ZERO };
         let origin = ((self.cam + drift).clamp(half, size - half) - half + shake).round();
         let at = |p: Vec2| p - origin;
@@ -292,7 +241,7 @@ impl View {
             art.sprite("bomb", p + vec2(4.0, 6.0) * t, 0.0, fade(BLACK, 0.3), 1.0);
             art.sprite("bomb", p, 0.0, WHITE, 1.0);
         }
-        self.draw_particles(origin, false);
+        self.fx.draw(origin, false);
 
         let shadow = vec2(9.0, 13.0);
         for p in &w.planes {
@@ -319,7 +268,7 @@ impl View {
             }
         }
         self.draw_jet(art, w, at(w.jet.pos + w.jet.vel * ahead), shadow);
-        self.draw_particles(origin, true);
+        self.fx.draw(origin, true);
         self.draw_sights(art, w, origin, ahead);
     }
 
@@ -390,60 +339,21 @@ impl View {
             let p = (t.pos + t.vel * ahead - origin).round();
             let r = (plane_radius(&w.defs, t.kind) + 6.0 + (1.0 - full) * 22.0).round();
             let c = hud::lock_colour(full);
-            if p.x < 0.0 || p.y < 0.0 || p.x > W || p.y > H {
-                // Out of sight: point at it from the edge of the screen.
-                let me = w.jet.pos + w.jet.vel * ahead - origin;
-                let way = p - me;
-                let room = |from: f32, d: f32, low: f32, high: f32| match d {
-                    d if d > 0.0 => (high - from).max(0.0) / d,
-                    d if d < 0.0 => (low - from).min(0.0) / d,
-                    _ => f32::INFINITY,
-                };
-                let share = room(me.x, way.x, 20.0, W - 20.0).min(room(me.y, way.y, 52.0, H - 60.0));
-                let mut tip = me + way * share.clamp(0.0, 1.0);
-                let radar = hud::RADAR - hud::RADAR_R - 20.0;
-                if tip.x > radar.x && tip.y > radar.y {
-                    tip.x = radar.x;
-                }
-                let (tip, dir) = (tip.round(), way.normalize());
-                let (back, side) = (tip - dir * 11.0, dir.perp() * 6.0);
-                draw_triangle(tip, back + side, back - side, c);
-                let text = tip - dir * 24.0;
-                art.centred(&format!("{:.0}", way.length()), text.x, text.y - 4.0, c, 1.0);
+            // Out of sight: point at it from the edge of the screen.
+            if hud::pointer(art, w.jet.pos + w.jet.vel * ahead - origin, p, c) {
                 return;
             }
-            for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                let (x, y) = (p.x + sx * r, p.y + sy * r);
-                draw_line(x, y, x - sx * 6.0, y, 2.0, c);
-                draw_line(x, y, x, y - sy * 6.0, 2.0, c);
-            }
+            brackets(p, r, c);
         }
     }
+}
 
-    fn draw_particles(&self, origin: Vec2, bright: bool) {
-        for p in &self.particles {
-            if (p.look == Look::Smoke) == bright {
-                continue;
-            }
-            let t = p.age / p.life;
-            let at = (p.pos - origin).round();
-            match p.look {
-                Look::Fire => {
-                    // Stepped through the palette, not blended.
-                    let c = [pal::WHITE, pal::YELLOW, pal::ORANGE, pal::RED, pal::WINE][(t * 5.0) as usize % 5];
-                    draw_circle(at.x, at.y, (p.size * (1.0 - t * 0.6)).round(), c);
-                }
-                Look::Smoke => {
-                    let c = if t < 0.4 { pal::SLATE } else { pal::STEEL };
-                    draw_circle(at.x, at.y, (p.size * (0.6 + t * 0.6)).round(), fade(c, 0.6 * (1.0 - t)));
-                }
-                Look::Spark => {
-                    let c = if t < 0.5 { pal::YELLOW } else { pal::ORANGE };
-                    draw_rectangle(at.x, at.y, 2.0, 2.0, c);
-                }
-                Look::Ring => draw_circle_lines(at.x, at.y, p.size * (0.4 + t), 2.0, fade(pal::WHITE, 1.0 - t)),
-            }
-        }
+/// The box round a locked target.
+pub fn brackets(p: Vec2, r: f32, c: Color) {
+    for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        let (x, y) = (p.x + sx * r, p.y + sy * r);
+        draw_line(x, y, x - sx * 6.0, y, 2.0, c);
+        draw_line(x, y, x, y - sy * 6.0, 2.0, c);
     }
 }
 

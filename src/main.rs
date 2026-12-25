@@ -1,8 +1,11 @@
 //! Redline Sortie: window, menus and the flow between screens.
 
+mod arena;
 mod art;
 mod audio;
 mod demo;
+mod duel;
+mod fx;
 mod hud;
 mod input;
 mod mission;
@@ -12,18 +15,21 @@ mod window;
 
 use art::{Art, H, W, fade, pal};
 use audio::{Audio, Loop};
+use duel::Duel;
 use input::{Controls, Devices, Hints};
 use macroquad::prelude::*;
 use mission::Mission;
 use redline_sortie::{
     data::{Defs, JetKind},
+    finale::Foe,
     level::Level,
     world::Outcome,
 };
 use std::sync::Arc;
-use story::{After, Briefing, Debrief, Failure, Next};
+use story::{After, Aftermath, Briefing, Debrief, Failure, Hangar, Next};
 
-const MENU: [&str; 4] = ["Start mission", "Settings", "Controls", "Quit"];
+const MENU: [&str; 6] =
+    ["Start mission", "Final battle: the Combine", "Final battle: Terra", "Settings", "Controls", "Quit"];
 const PAUSE: [&str; 5] = ["Resume", "Restart mission", "Settings", "Controls", "Quit to menu"];
 
 enum Scene {
@@ -32,6 +38,9 @@ enum Scene {
     Flying(Box<Mission>),
     Debrief(Debrief),
     Failure(Failure),
+    Hangar(Hangar),
+    Duel(Box<Duel>),
+    Aftermath(Aftermath),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -120,8 +129,10 @@ impl App {
                     self.audio.play("ui_ok");
                     match self.cursor {
                         0 => self.scene = Scene::Briefing(Briefing::new()),
-                        1 => self.panel = Some((Panel::Settings, 0)),
-                        2 => self.panel = Some((Panel::Controls, 0)),
+                        1 => self.scene = Scene::Hangar(Hangar::new(Foe::Serpent, JetKind::Kestrel)),
+                        2 => self.scene = Scene::Hangar(Hangar::new(Foe::Terra, JetKind::Kestrel)),
+                        3 => self.panel = Some((Panel::Settings, 0)),
+                        4 => self.panel = Some((Panel::Controls, 0)),
                         _ => self.quit = true,
                     }
                 }
@@ -131,33 +142,8 @@ impl App {
                 Next::Fly(kind) => self.launch(kind),
                 Next::Menu => self.open_title(),
             },
+            Scene::Flying(_) | Scene::Duel(_) if self.paused || c.pause => self.update_pause(c),
             Scene::Flying(m) => {
-                if self.paused {
-                    move_cursor(&mut self.cursor, PAUSE.len(), c, &mut self.audio);
-                    if c.pause || c.back {
-                        self.paused = false;
-                    } else if c.confirm {
-                        self.audio.play("ui_ok");
-                        let kind = m.world.kind;
-                        match self.cursor {
-                            0 => self.paused = false,
-                            1 => {
-                                self.paused = false;
-                                self.launch(kind);
-                            }
-                            2 => self.panel = Some((Panel::Settings, 0)),
-                            3 => self.panel = Some((Panel::Controls, 0)),
-                            _ => self.open_title(),
-                        }
-                    }
-                    return;
-                }
-                if c.pause {
-                    self.paused = true;
-                    self.cursor = 0;
-                    self.audio.beds(&[(Loop::Calm, 0.4)], 0.2);
-                    return;
-                }
                 m.update(c, dt, &mut self.audio);
                 if m.ended > 0.0 {
                     m.ended += dt;
@@ -186,7 +172,65 @@ impl App {
                     After::Menu => self.open_title(),
                 }
             }
+            Scene::Hangar(h) => {
+                let foe = h.foe;
+                match h.update(c, dt, &mut self.audio) {
+                    Next::Stay => {}
+                    Next::Fly(kind) => self.duel(foe, kind),
+                    Next::Menu => self.open_title(),
+                }
+            }
+            Scene::Duel(d) => {
+                d.update(c, dt, &mut self.audio);
+                if d.over() {
+                    self.scene = Scene::Aftermath(Aftermath::new(&d.fight));
+                }
+            }
+            Scene::Aftermath(a) => {
+                let (foe, kind) = (a.foe, a.kind);
+                match a.update(c, dt, &mut self.audio) {
+                    After::Stay => {}
+                    After::Again => self.scene = Scene::Hangar(Hangar::new(foe, kind)),
+                    After::Menu => self.open_title(),
+                }
+            }
         }
+    }
+
+    /// Pausing, and the pause menu over either kind of mission.
+    fn update_pause(&mut self, c: &Controls) {
+        if !self.paused {
+            self.paused = true;
+            self.cursor = 0;
+            self.audio.beds(&[(Loop::Calm, 0.4)], 0.2);
+            return;
+        }
+        move_cursor(&mut self.cursor, PAUSE.len(), c, &mut self.audio);
+        if c.pause || c.back {
+            self.paused = false;
+        } else if c.confirm {
+            self.audio.play("ui_ok");
+            match self.cursor {
+                0 => self.paused = false,
+                1 => {
+                    self.paused = false;
+                    match &self.scene {
+                        Scene::Flying(m) => self.launch(m.world.kind),
+                        Scene::Duel(d) => self.duel(d.fight.foe, d.fight.kind),
+                        _ => {}
+                    }
+                }
+                2 => self.panel = Some((Panel::Settings, 0)),
+                3 => self.panel = Some((Panel::Controls, 0)),
+                _ => self.open_title(),
+            }
+        }
+    }
+
+    fn duel(&mut self, foe: Foe, kind: JetKind) {
+        self.seed = self.seed.wrapping_add(1);
+        self.scene = Scene::Duel(Box::new(Duel::new(&self.defs, foe, kind, self.seed)));
+        self.audio.beds(&[], 0.3);
     }
 
     fn toggle_fullscreen(&mut self) {
@@ -228,6 +272,7 @@ impl App {
 
     fn draw(&mut self) {
         let hints = &Hints::new(self.gamepad);
+        let mut draw_pause = false;
         match &mut self.scene {
             Scene::Title => {
                 draw_texture(&self.art.title, 0.0, 0.0, WHITE);
@@ -235,22 +280,29 @@ impl App {
                     self.art.label("REDLINE", 40.0, 44.0, pal::WHITE, 6.0);
                     self.art.label("SORTIE", 40.0, 98.0, pal::YELLOW, 6.0);
                     self.art.label("Level 1: Varn Valley", 42.0, 152.0, pal::SAND, 1.0);
-                    draw_menu(&self.art, &MENU, self.cursor, 42.0, 196.0);
+                    draw_menu(&self.art, &MENU, self.cursor, 42.0, 184.0);
                 }
             }
             Scene::Briefing(b) => b.draw(&self.art, &self.defs, &self.level, &self.map, hints),
             Scene::Flying(m) => {
                 m.draw(&self.art, &self.map, self.gamepad);
-                if self.paused {
-                    draw_rectangle(0.0, 0.0, W, H, fade(pal::INK, 0.7));
-                    if self.panel.is_none() {
-                        self.art.centred("PAUSED", W / 2.0, 80.0, pal::WHITE, 3.0);
-                        draw_menu(&self.art, &PAUSE, self.cursor, W / 2.0 - 60.0, 136.0);
-                    }
-                }
+                draw_pause = self.paused;
             }
             Scene::Debrief(d) => d.draw(&self.art, &self.defs, hints),
             Scene::Failure(f) => f.draw(&self.art, &self.defs, &self.level, hints),
+            Scene::Hangar(h) => h.draw(&self.art, &self.defs, hints),
+            Scene::Duel(d) => {
+                d.draw(&self.art, self.gamepad);
+                draw_pause = self.paused;
+            }
+            Scene::Aftermath(a) => a.draw(&self.art, hints),
+        }
+        if draw_pause {
+            draw_rectangle(0.0, 0.0, W, H, fade(pal::INK, 0.7));
+            if self.panel.is_none() {
+                self.art.centred("PAUSED", W / 2.0, 80.0, pal::WHITE, 3.0);
+                draw_menu(&self.art, &PAUSE, self.cursor, W / 2.0 - 60.0, 136.0);
+            }
         }
         if let Some((panel, at)) = self.panel {
             draw_rectangle(90.0, 40.0, 460.0, 280.0, pal::STEEL);
@@ -367,7 +419,12 @@ async fn main() {
 
     if let Some(i) = args.iter().position(|a| a == "--demo") {
         let dir = args.get(i + 1).cloned().unwrap_or_else(|| "demo".into());
-        demo::run(App::new(true, 1), &camera, &canvas, dir.as_ref()).await;
+        let app = App::new(true, 1);
+        match args.get(i + 2).map(String::as_str) {
+            Some("serpent") => demo::battle(app, &camera, &canvas, dir.as_ref(), Foe::Serpent).await,
+            Some("terra") => demo::battle(app, &camera, &canvas, dir.as_ref(), Foe::Terra).await,
+            _ => demo::run(app, &camera, &canvas, dir.as_ref()).await,
+        }
         return;
     }
 

@@ -218,7 +218,31 @@ def music():
     save("victory", faded(v, 20), .6)
 
 
+def finale():
+    """Kept after the music, so the sounds before it come out as they always have."""
+    s = 1.3
+    growl = osc(70 + 50 * np.sin(np.pi * t(s) / s) + 9 * np.sin(2 * np.pi * 23 * t(s)), s, "saw")
+    save("roar", low(growl + .6 * noise(s), 900) * np.sin(np.pi * t(s) / s) ** .7, .85)
+    s = 1.6
+    save("charge", faded(osc(180 + 520 * (t(s) / s) ** 2, s, "tri") * (t(s) / s) + .3 * osc(364 + 1040 * (t(s) / s) ** 2, s) * (t(s) / s), 15), .4)
+    s = 1.5
+    hum = osc(110, s, "saw") + osc(110.8, s, "saw") + osc(165, s, "sq") * .5
+    save("beam", faded(low(hum + .8 * noise(s), 2600) * np.minimum(1, (s - t(s)) * 3), 20), .7)
+    s = 2.6
+    save("gale", faded(low(noise(s), 300 + 1500 * np.sin(np.pi * t(s) / s) ** 2) * np.sin(np.pi * t(s) / s), 30), .85)
+    s = 1.8
+    chime = sum(osc(f, s) * decay(s, 2 + i) for i, f in enumerate((262, 393, 524, 655)))
+    save("bloom", chime * .5 + 1.4 * osc(44 + 70 * decay(s, 9), s) * decay(s, 3) + low(noise(s), 900) * decay(s, 5), .85)
+    s = .9
+    save("denied", faded(np.concatenate([low(osc(300 - 140 * t(s) / s, s, "sq"), 1400) * decay(s, 1.5), osc(70, .4) * decay(.4, 6)])), .55)
+    save("pod", faded(np.concatenate([osc(f, .07, "tri") for f in (660, 880, 1320)])), .4)
+    s = 6.0
+    build = low(noise(s), 90 + 2600 * decay(s, .9)) * np.minimum(1, t(s) * 6) * decay(s, .5)
+    save("antimatter", build * 1.4 + 1.6 * osc(24 + 60 * decay(s, 2), s) * decay(s, .6), .97)
+
+
 if __name__ == "__main__":
     sfx()
     music()
+    finale()
     print(f"wrote {', '.join(sys.argv[1:]) or 'every sound'} to {OUT}")

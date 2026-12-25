@@ -1,7 +1,7 @@
 //! The simulation. Everything here is a pure function of the starting state
 //! and the stream of [`Input`]s, so a recorded stream is a replay.
 
-use crate::data::{BuildingDef, Defs, JetDef, JetKind};
+use crate::data::{BuildingDef, Defs, Flight, JetDef, JetKind};
 use crate::level::{Level, Route, Surface};
 use glam::{Vec2, vec2};
 use std::collections::BTreeMap;
@@ -189,9 +189,59 @@ pub struct Jet {
     /// Seconds spent slow over a pad.
     pub land_timer: f32,
     refill: [f32; 3],
-    gun_cd: f32,
-    missile_cd: f32,
-    bomb_cd: f32,
+    pub(crate) gun_cd: f32,
+    pub(crate) missile_cd: f32,
+    pub(crate) bomb_cd: f32,
+}
+
+impl Jet {
+    /// Fully supplied, at rest and facing east.
+    pub(crate) fn new(d: &JetDef, pos: Vec2, state: JetState) -> Self {
+        Self {
+            state,
+            pos,
+            vel: Vec2::ZERO,
+            heading: 0.0,
+            turn_vel: 0.0,
+            throttle: 1.0,
+            burner: false,
+            hull: d.hull,
+            fuel: d.fuel,
+            rounds: d.rounds,
+            missiles: d.missiles,
+            bombs: d.bombs,
+            shield: 0.0,
+            land_timer: 0.0,
+            refill: [0.0; 3],
+            gun_cd: 0.0,
+            missile_cd: 0.0,
+            bomb_cd: 0.0,
+        }
+    }
+
+    /// One tick of flight, before any walls. This is how the jet feels, so
+    /// every kind of mission shares it.
+    pub(crate) fn steer(&mut self, f: &Flight, d: &JetDef, input: Input) {
+        let top = d.max_speed / d.cruise;
+        let travel = (top - f.min_throttle) * f.throttle_rate * DT;
+        self.throttle = (self.throttle + input.throttle.clamp(-1.0, 1.0) * travel).clamp(f.min_throttle, top);
+        self.burner = input.burner;
+
+        let turn = input.turn.clamp(-1.0, 1.0);
+        self.turn_vel += (turn * d.turn_rate.to_radians() - self.turn_vel) * (f.turn_response * DT).min(1.0);
+        self.heading = (self.heading + self.turn_vel * DT).rem_euclid(TAU);
+
+        let (target, accel) =
+            if self.burner { (d.burner_speed, f.burner_accel) } else { (d.cruise * self.throttle, f.accel) };
+        let speed = self.vel.length();
+        let speed = speed + (target - speed) * (accel * DT).min(1.0);
+        let nose = heading_vec(self.heading);
+        // The flight path swings after the nose: that lag is the momentum.
+        let dir = angle_of(self.vel);
+        let swing = angle_diff(dir, self.heading) * (f.grip * DT).min(1.0);
+        self.vel = if self.vel.length_squared() < 1.0 { nose * speed } else { heading_vec(dir + swing) * speed };
+        self.pos += self.vel * DT;
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -394,7 +444,7 @@ fn bounce(pos: &mut Vec2, vel: &mut Vec2, heading: &mut f32, size: Vec2) -> bool
     hit
 }
 
-fn turn_towards(a: f32, b: f32, max: f32) -> f32 {
+pub(crate) fn turn_towards(a: f32, b: f32, max: f32) -> f32 {
     a + angle_diff(a, b).clamp(-max, max)
 }
 
@@ -506,26 +556,7 @@ impl World {
             .collect();
         let home = pads.iter().position(|p| p.state == PadState::Open).expect("a home pad");
         let d = defs.jets.get(kind);
-        let jet = Jet {
-            state: JetState::Landed { pad: home },
-            pos: pads[home].pos,
-            vel: Vec2::ZERO,
-            heading: 0.0,
-            turn_vel: 0.0,
-            throttle: 1.0,
-            burner: false,
-            hull: d.hull,
-            fuel: d.fuel,
-            rounds: d.rounds,
-            missiles: d.missiles,
-            bombs: d.bombs,
-            shield: 0.0,
-            land_timer: 0.0,
-            refill: [0.0; 3],
-            gun_cd: 0.0,
-            missile_cd: 0.0,
-            bomb_cd: 0.0,
-        };
+        let jet = Jet::new(d, pads[home].pos, JetState::Landed { pad: home });
         Self {
             defs,
             level,
@@ -666,24 +697,7 @@ impl World {
             JetState::Flying => {
                 let j = &mut self.jet;
                 let top = d.max_speed / d.cruise;
-                let travel = (top - f.min_throttle) * f.throttle_rate * DT;
-                j.throttle = (j.throttle + input.throttle.clamp(-1.0, 1.0) * travel).clamp(f.min_throttle, top);
-                j.burner = input.burner;
-
-                let turn = input.turn.clamp(-1.0, 1.0);
-                j.turn_vel += (turn * d.turn_rate.to_radians() - j.turn_vel) * (f.turn_response * DT).min(1.0);
-                j.heading = (j.heading + j.turn_vel * DT).rem_euclid(TAU);
-
-                let (target, accel) =
-                    if j.burner { (d.burner_speed, f.burner_accel) } else { (d.cruise * j.throttle, f.accel) };
-                let speed = j.vel.length();
-                let speed = speed + (target - speed) * (accel * DT).min(1.0);
-                let nose = heading_vec(j.heading);
-                // The flight path swings after the nose: that lag is the momentum.
-                let dir = angle_of(j.vel);
-                let swing = angle_diff(dir, j.heading) * (f.grip * DT).min(1.0);
-                j.vel = if j.vel.length_squared() < 1.0 { nose * speed } else { heading_vec(dir + swing) * speed };
-                j.pos += j.vel * DT;
+                j.steer(f, &d, input);
                 if bounce(&mut j.pos, &mut j.vel, &mut j.heading, self.level.size()) {
                     self.events.push(Event::Bounced { pos: j.pos, player: true });
                 }

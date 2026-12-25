@@ -11,20 +11,22 @@ use redline_sortie::{
 pub const RADAR: Vec2 = vec2(W - 56.0, H - 56.0);
 pub const RADAR_R: f32 = 48.0;
 
+/// A named bar at the top left. It turns red at `warn` or less.
+pub fn gauge(art: &Art, y: f32, name: &str, full: f32, warn: f32, c: Color, blink: bool) {
+    let low = full <= warn;
+    art.label(name, 8.0, y, if low && blink { pal::RED } else { pal::WHITE }, 1.0);
+    draw_rectangle(37.0, y - 1.0, 102.0, 9.0, pal::INK);
+    draw_rectangle(38.0, y, 100.0, 7.0, pal::SLATE);
+    draw_rectangle(38.0, y, (100.0 * full).ceil(), 7.0, if low { pal::RED } else { c });
+    draw_rectangle(38.0, y, (100.0 * full).ceil(), 1.0, fade(pal::WHITE, 0.4));
+}
+
 pub fn draw(art: &Art, w: &World, time: f32) {
     let j = &w.jet;
     let blink = (time * 5.0) as i32 % 2 == 0;
 
-    let gauge = |y: f32, name: &str, full: f32, warn: f32, c: Color| {
-        let low = full <= warn;
-        art.label(name, 8.0, y, if low && blink { pal::RED } else { pal::WHITE }, 1.0);
-        draw_rectangle(37.0, y - 1.0, 102.0, 9.0, pal::INK);
-        draw_rectangle(38.0, y, 100.0, 7.0, pal::SLATE);
-        draw_rectangle(38.0, y, (100.0 * full).ceil(), 7.0, if low { pal::RED } else { c });
-        draw_rectangle(38.0, y, (100.0 * full).ceil(), 1.0, fade(pal::WHITE, 0.4));
-    };
-    gauge(8.0, "HULL", w.hull_frac(), 0.30, pal::SKY);
-    gauge(20.0, "FUEL", w.fuel_frac(), 0.25, pal::YELLOW);
+    gauge(art, 8.0, "HULL", w.hull_frac(), 0.30, pal::SKY, blink);
+    gauge(art, 20.0, "FUEL", w.fuel_frac(), 0.25, pal::YELLOW, blink);
     draw_line(63.5, 20.0, 63.5, 27.0, 1.0, pal::INK);
     let speed = format!("{:.0}", j.vel.length());
     let slow = w.flying() && j.vel.length() < w.defs.level.timing.land_speed;
@@ -137,6 +139,32 @@ fn draw_radar(w: &World, time: f32) {
     draw_line(c.x - n.x * 2.0, c.y - n.y * 2.0, c.x + n.x * 5.0, c.y + n.y * 5.0, 2.0, pal::WHITE);
 }
 
+/// Points from the jet at something off the screen, and says how far it is.
+/// False, and nothing drawn, if it is on the screen.
+pub fn pointer(art: &Art, me: Vec2, p: Vec2, c: Color) -> bool {
+    if p.x >= 0.0 && p.y >= 0.0 && p.x <= W && p.y <= H {
+        return false;
+    }
+    let way = p - me;
+    let room = |from: f32, d: f32, low: f32, high: f32| match d {
+        d if d > 0.0 => (high - from).max(0.0) / d,
+        d if d < 0.0 => (low - from).min(0.0) / d,
+        _ => f32::INFINITY,
+    };
+    let share = room(me.x, way.x, 20.0, W - 20.0).min(room(me.y, way.y, 52.0, H - 60.0));
+    let mut tip = me + way * share.clamp(0.0, 1.0);
+    let radar = RADAR - RADAR_R - 20.0;
+    if tip.x > radar.x && tip.y > radar.y {
+        tip.x = radar.x;
+    }
+    let (tip, dir) = (tip.round(), way.normalize());
+    let (back, side) = (tip - dir * 11.0, dir.perp() * 6.0);
+    draw_triangle(tip, back + side, back - side, c);
+    let text = tip - dir * 24.0;
+    art.centred(&format!("{:.0}", way.length()), text.x, text.y - 4.0, c, 1.0);
+    true
+}
+
 /// The seeker's colour while it builds a lock and once it has one.
 pub fn lock_colour(full: f32) -> Color {
     if full >= 1.0 { pal::RED } else { pal::YELLOW }
@@ -147,6 +175,11 @@ pub fn voice_colour(v: Voice) -> Color {
         Voice::Elder => pal::SAND,
         Voice::Jo => pal::SKY,
         Voice::Controller => pal::WHITE,
+        Voice::Terra => pal::LEAF,
+        Voice::Pryce => pal::ORANGE,
+        Voice::Crucible => pal::RED,
+        Voice::Ledger => pal::YELLOW,
+        Voice::Bellwether => pal::ORCHID,
     }
 }
 
