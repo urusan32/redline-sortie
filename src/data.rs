@@ -259,6 +259,7 @@ pub struct Timing {
     pub forward_pad_delay: f32,
     pub respawn: f32,
     pub resupply: f32,
+    pub rearm: f32,
     pub land_hold: f32,
     pub land_speed: f32,
 }

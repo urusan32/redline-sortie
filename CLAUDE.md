@@ -9,12 +9,13 @@ the code.
 - **design.md is the design document.** It replaced the original on claude.ai,
   which is out of date. When a rule or number changes, update design.md too; its
   last section records what playtesting changed and why.
-- The user's playtesting notes outrank any document. Three rounds are in. They
-  call the core loop "pretty fun" but wanted it harder. Do not redesign ahead of
-  their notes.
+- The user's playtesting notes outrank any document. Four rounds are in. They
+  call the core loop "pretty fun". Round three asked for harder, round four found
+  that too hard for a first level: swamped by Darts. The peak number of Darts was
+  fine, the build rate was not. Do not redesign ahead of their notes.
 - Balance report, three pilots: "can_win" rushes and wins in about 2.5 minutes;
-  "steadily" is the closest to a person, at about 8 minutes and 5 to 11 jets
-  lost; "from_behind" ignores the targets for 8 minutes and loses 13 to 23.
+  "steadily" is the closest to a person, at about 8 minutes and 1 to 6 jets
+  lost; "from_behind" ignores the targets for 8 minutes and loses 4 to 16.
 - Rushing is still easy because few Darts are up early. Ranks were raised with
   the third round, but long missions still score high from kills.
 - Collisions are brute force; entity counts are small enough.

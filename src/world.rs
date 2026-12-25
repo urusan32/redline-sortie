@@ -733,14 +733,15 @@ impl World {
         if self.full() {
             return;
         }
-        let step = DT / defs.level.timing.resupply;
+        let t = &defs.level.timing;
+        let (step, load) = (DT / t.resupply, DT / t.rearm);
         let j = &mut self.jet;
         j.fuel = (j.fuel + d.fuel * step).min(d.fuel);
         j.hull = (j.hull + d.hull * step).min(d.hull);
         // Whole rounds arrive as their fractions add up.
         let slots = [(&mut j.rounds, d.rounds), (&mut j.missiles, d.missiles), (&mut j.bombs, d.bombs)];
         for (part, (have, max)) in j.refill.iter_mut().zip(slots) {
-            *part += max as f32 * step;
+            *part += max as f32 * load;
             let whole = part.floor();
             *part -= whole;
             *have = (*have + whole as u32).min(max);

@@ -81,7 +81,7 @@ There is no strafing, so lining up a shot means turning early.
 | Hull | 100 | 160 |
 | Fuel (seconds at cruise) | 150 | 190 |
 | Cannon rounds | 600 | 800 |
-| Missiles | 6 | 4 |
+| Missiles | 12 | 8 |
 | Bombs | 6 | 10 |
 
 The Kestrel suits dogfighting; the Bulwark suits ground strikes and long runs.
@@ -136,8 +136,9 @@ rather than weakening them.
 - **An empty weapon** clicks when fired.
 - **Landing:** slow to under 120 over an open pad and stay over it for 1 s. There
   is no manual approach.
-- **Resupply:** a parked jet refuels, rearms and repairs together, taking about
-  6 s from empty. You can leave at any time with what you have.
+- **Resupply:** a parked jet refuels, rearms and repairs at once. Ammo takes about
+  3 s from empty, fuel and hull about 6 s, so a quick stop during a raid is worth
+  it. You can leave at any time with what you have.
 - **Pads can be bombed.** Each has 250 hull and is not repaired. A Mule carries
   four bombs of 25 damage.
 - **Respawn:** 3 s after a loss, a fully supplied jet launches from the nearest
@@ -180,7 +181,7 @@ While the radar mast stands, it sends the nearest eight Darts after the player
 anywhere on the map. The rest guard their bays and attack within 400 units.
 Without the mast, none of them hunt.
 
-**Dart production.** Each bay builds one every 12 s, up to a limit that rises. The
+**Dart production.** Each bay builds one every 16 s, up to a limit that rises. The
 first two bays start at 1:00 and another two every 15 s, so with every bay
 standing there can be 8 Darts, then 16, then 24.
 
@@ -345,7 +346,7 @@ Done: flight, combat, the tether, and Level 1 from briefing to debrief.
 **To tune next**
 
 - **Difficulty.** An autopilot taking one primary target every 45 s wins in about
-  8 minutes and loses 5 to 11 jets. It never dodges, so a person may do better.
+  8 minutes and loses 1 to 6 jets. It never dodges, so a person may do better.
 - **Rushing.** An autopilot that goes straight for the targets still wins in about
   2.5 minutes, because few Darts are up that early.
 - **Long missions score high.** Kills keep adding points, so a slow, costly win
@@ -380,7 +381,9 @@ Rust with macroquad.
 | Map edge | Not specified | A wall that planes bounce off | Enemies could leave, the player could not |
 | Kestrel bombs | 4 | 6 | The Bulwark was far better |
 | Jet choice | Before the mission | Also on any open pad | To try both jets |
-| Dart production | Every 20 s, 3 per bay | Every 12 s, up to 3 per bay, from four times the bays | Answers the stronger missiles; more fighters wanted |
+| Dart production | Every 20 s, 3 per bay | Every 16 s, up to 3 per bay, from four times the bays | More fighters wanted, but at 12 s they swamped the player even with 3 bays down |
+| Missiles carried | 6 and 4 | 12 and 8 | Ran out before the sky was clear; too hard for a first level |
+| Rearming | With fuel and hull, 6 s | 3 s; fuel and hull still 6 s | Helps defend the home base |
 | Launch bays | 2, four bombs each | 8 in five airfields, one bomb each | More targets, each more fragile |
 | Dart hunting | All of them, while the mast stands | The nearest eight; the rest guard bays | With this many, all at once was a pile-on |
 | Anti-air | 3 flak nests at the bridge | Also batteries, guns and SAM sites across the east bank | Not difficult enough |

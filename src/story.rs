@@ -189,7 +189,7 @@ fn draw_stats(art: &Art, d: &JetDef, x: f32, y: f32, on: bool) {
         ("Turning", d.turn_rate / 220.0, format!("{:.0}", d.turn_rate)),
         ("Hull", d.hull / 170.0, format!("{:.0}", d.hull)),
         ("Fuel", d.fuel / 200.0, format!("{:.0}s", d.fuel)),
-        ("Missiles", d.missiles as f32 / 10.0, d.missiles.to_string()),
+        ("Missiles", d.missiles as f32 / 13.0, d.missiles.to_string()),
         ("Bombs", d.bombs as f32 / 10.0, d.bombs.to_string()),
     ];
     for (i, (name, full, value)) in rows.into_iter().enumerate() {

@@ -558,6 +558,12 @@ fn is_full(g: &mut Game) {
     assert_eq!((j.hull, j.fuel, j.rounds, j.missiles, j.bombs), (d.hull, d.fuel, d.rounds, d.missiles, d.bombs));
 }
 
+#[then("the guns, missiles and bombs are full")]
+fn ammo_is_full(g: &mut Game) {
+    let (j, d) = (&g.w.jet, g.w.def());
+    assert_eq!((j.rounds, j.missiles, j.bombs), (d.rounds, d.missiles, d.bombs));
+}
+
 #[then(regex = r"^the fuel is about (\d+) seconds$")]
 fn fuel_is(g: &mut Game, want: f32) {
     assert!((g.w.jet.fuel - want).abs() < 1.5, "{} seconds", g.w.jet.fuel);

@@ -7,7 +7,8 @@ convoy_call = 230
 convoy = 240
 forward_pad_delay = 60    # "Give me a minute and you'll have a second pad"
 respawn = 3.0
-resupply = 6.0            # empty to full
+resupply = 6.0            # fuel and hull, empty to full
+rearm = 3.0               # rounds, missiles and bombs, empty to full
 land_hold = 1.0
 land_speed = 120
 

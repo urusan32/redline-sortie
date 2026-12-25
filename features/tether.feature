@@ -22,6 +22,12 @@ Feature: The tether
     When the world steps for 6.2 seconds at rest
     Then the jet is fully supplied
 
+  Scenario: Ammo loads twice as fast as fuel and repairs
+    Given a Kestrel landed on a home pad with nothing left
+    When the world steps for 3.2 seconds at rest
+    Then the guns, missiles and bombs are full
+    And the fuel is about 80 seconds
+
   Scenario: Leaving early keeps what was loaded
     Given a Kestrel landed on a home pad with nothing left
     When the world steps for 3 seconds at rest

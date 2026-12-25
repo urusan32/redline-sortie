@@ -12,7 +12,7 @@ turn_rate = 200
 hull = 100
 fuel = 150
 rounds = 600
-missiles = 6
+missiles = 12
 bombs = 6
 
 [bulwark]
@@ -26,7 +26,7 @@ turn_rate = 140
 hull = 160
 fuel = 190
 rounds = 800
-missiles = 4
+missiles = 8
 bombs = 10
 
 [flight]

@@ -42,7 +42,7 @@ Feature: Combat
   Scenario: Destroying the convoy slows Dart production by half
     Given a Kestrel in flight
     When the convoy is destroyed
-    Then each bay builds a Dart every 18 seconds
+    Then each bay builds a Dart every 24 seconds
 
   Scenario: The mission is won by landing after the last primary falls
     Given a Kestrel in flight
