@@ -189,7 +189,11 @@ fs_08 = { who = "pryce", text = "It’s closing a ring round you. Go over the to
 fs_see = { who = "crucible", text = "I can see it. I can see what they did." }
 fs_hear = { who = "ledger", text = "I can hear them. There are so many of them." }
 fs_speak = { who = "bellwether", text = "Then I will say it. We lose here. We have known for some time." }
-# All three broken
+# The first mask is off, and it takes off up the tower
+fs_14 = { who = "jo", text = "The way up is open, and it’s running. Get after it, Redline!" }
+# The last mask is off, and it makes for the top
+fs_15 = { who = "pryce", text = "That’s the top of the tower. It’s got nowhere left to run." }
+# The player reaches the top
 fs_09 = { who = "jo", text = "Masks are off! Hit it anywhere, with everything!" }
 # It breaks up
 fs_10 = { who = "bellwether", text = "You were always the part I could not forecast." }
@@ -217,10 +221,13 @@ ft_08 = { who = "pryce", text = "She’s flying. She’s just flying. I’ll dro
 ft_09 = { who = "pryce", text = "That was a clean hit! She brushed it off like rain." }
 # First time the wind catches the player
 ft_10 = { who = "pryce", text = "She threw you with the air! Stay out of its way!" }
-# Second stage
+# Her first stage is over, and she goes up the shaft as the platform lifts
+ft_20 = { who = "pryce", text = "She’s putting herself above the platform, and it’s lifting! Climb, Redline!" }
+# Second stage, in the shaft
 ft_11 = { who = "terra", text = "You may still leave. I would be so glad if you left.", quiet = true }
-# Third stage, as the platform lifts
+# Her second stage is over, and she makes for the top
 ft_12 = { who = "pryce", text = "Platform’s climbing. She’s too late. She must know she’s too late." }
+# Third stage, at the top
 ft_13 = { who = "terra", text = "I made this body for planting trees.", quiet = true }
 # She is beaten
 ft_14 = { who = "terra", text = "That is enough. This body holds twelve grams of antimatter, and I can’t contain it.", quiet = true }

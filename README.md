@@ -95,6 +95,10 @@ There are no pads or fuel here, and the cannon never runs dry. Your wingman drop
 pods with missiles, bombs and repairs: fly through them. Bombs burst in the air, so
 drop them as you pass over the enemy. If you go down, the current phase starts again.
 
+Each battle climbs the tower. When the way up opens, follow the enemy through it. In the
+shaft the floor rises behind you: it only pushes, but it leaves you no room to wait.
+The enemy stays above you there, so keep flying up and dodge to the sides.
+
 ![Bombing the flak line at the bridge](docs/flak-line.png)
 
 ## Change things

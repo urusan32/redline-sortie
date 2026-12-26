@@ -671,21 +671,68 @@ def tileset():
 
 # --- the final battles --------------------------------------------------------
 
-def serpent_face(main, dark, glow):
-    """A great machine's head from above, nose up. The masks go over it."""
+# The Combine's three machines have to be told apart at a glance, so each has its
+# own outline, material and size as well as its own colour.
+
+def disc(d, x, y, r, c):
+    d.ellipse((x - r, y - r, x + r, y + r), fill=rgba(c))
+
+
+def crucible_head():
+    """A blast furnace: square, riveted and heavy, with chimneys behind."""
     im, d = canvas(96)
-    poly(d, [(47, 4), (34, 14), (24, 34), (16, 54), (20, 76), (34, 90), (47, 92)], dark)
-    poly(d, [(47, 8), (36, 17), (28, 36), (22, 54), (26, 72), (36, 84), (47, 86)], main)
-    poly(d, [(47, 14), (41, 22), (38, 46), (40, 80), (47, 84)], dark)          # spine ridge
-    poly(d, [(16, 54), (4, 72), (8, 78), (20, 74)], main)                       # swept horns
-    d.line([(16, 54), (4, 72)], fill=rgba("white"))
-    poly(d, [(20, 76), (12, 90), (18, 92), (32, 88)], dark)
-    d.line([(47, 8), (36, 17), (28, 36), (22, 54)], fill=rgba(glow), width=1)
-    for y in range(52, 82, 7):
-        d.line([(28, y), (37, y + 3)], fill=rgba("ink"))
-    rect(d, 45, 26, 47, 76, glow)
-    for y in range(30, 76, 9):
-        rect(d, 45, y, 47, y + 2, "ink")
+    rect(d, 14, 62, 27, 93, "ink")                                              # chimneys
+    rect(d, 16, 62, 25, 92, "crag")
+    rect(d, 16, 62, 17, 92, "rock")
+    rect(d, 16, 88, 25, 92, "orange")
+    rect(d, 18, 89, 23, 92, "yellow")
+    poly(d, [(47, 6), (22, 6), (8, 20), (8, 68), (20, 82), (47, 82)], "wine")    # the body
+    poly(d, [(47, 9), (24, 9), (11, 22), (11, 66), (22, 79), (47, 79)], "blood")
+    poly(d, [(47, 9), (24, 9), (11, 22), (15, 24), (26, 13), (47, 13)], "red")
+    rect(d, 11, 22, 14, 64, "red")
+    rect(d, 28, 46, 47, 74, "ink")                                              # the grate
+    for y in range(49, 74, 6):
+        rect(d, 31, y, 47, y + 2, "orange")
+        rect(d, 39, y, 47, y + 2, "yellow")
+    for x, y in ((18, 30), (18, 40), (18, 50), (18, 60), (26, 16), (36, 16), (26, 76), (36, 76)):
+        rect(d, x, y, x + 2, y + 2, "ink")
+        rect(d, x, y, x + 1, y + 1, "orange")
+    return im, d
+
+
+def ledger_head():
+    """A great brass disc, ringed like a coin, with a listening dish each side."""
+    im, d = canvas(96)
+    disc(d, 14, 50, 14, "ink"), disc(d, 14, 50, 12, "soil"), disc(d, 14, 50, 9, "straw")
+    disc(d, 47.5, 48, 38, "ink"), disc(d, 47.5, 48, 36, "soil")
+    for i in range(48):                                                         # milled edge
+        t = i * math.tau / 48
+        x, y = 47.5 + 34 * math.cos(t), 48 + 34 * math.sin(t)
+        rect(d, round(x) - 1, round(y) - 1, round(x), round(y), "yellow" if i % 2 else "loam")
+    disc(d, 47.5, 48, 31, "straw"), disc(d, 47.5, 48, 28, "yellow"), disc(d, 47.5, 48, 25, "straw")
+    disc(d, 47.5, 48, 18, "sand"), disc(d, 47.5, 48, 15, "soil"), disc(d, 47.5, 48, 13, "ink")
+    for y in range(40, 57, 4):                                                  # columns of figures
+        rect(d, 38, y, 42, y + 1, "sand")
+        rect(d, 45, y, 47, y + 1, "white")
+    rect(d, 44, 6, 47, 18, "sand")
+    return im, d
+
+
+def bellwether_head():
+    """A long pale blade of a head, between two curled horns."""
+    im, d = canvas(96)
+    for r, c in ((19, "ink"), (17, "violet"), (12, "ink"), (10, "orchid"), (6, "ink"), (4, "ice")):  # the horn
+        disc(d, 20, 52, r, c)
+    poly(d, [(20, 33), (38, 38), (40, 50), (24, 44)], "violet")
+    d.line([(20, 34), (38, 39)], fill=rgba("ice"), width=2)
+    for t in range(0, 360, 40):                                                 # ridges on it
+        x, y = math.cos(math.radians(t)), math.sin(math.radians(t))
+        d.line([(20 + 12 * x, 52 + 12 * y), (20 + 17 * x, 52 + 17 * y)], fill=rgba("plum"), width=2)
+    poly(d, [(47, 1), (41, 16), (34, 40), (32, 62), (38, 80), (47, 94)], "plum")
+    poly(d, [(47, 5), (42, 18), (36, 41), (35, 62), (40, 78), (47, 89)], "silver")
+    poly(d, [(47, 5), (45, 18), (42, 42), (43, 78), (47, 89)], "white")
+    for y in (58, 66, 74):
+        d.line([(36, y), (44, y + 5)], fill=rgba("violet"), width=2)
     return im, d
 
 
@@ -710,82 +757,95 @@ def hand(d, x, y, dx, dy, reach=20):
 
 @sprite
 def serpent_see():
-    im, d = serpent_face("red", "blood", "orange")
-    hand(d, 22, 54, .72, -.69)
+    im, d = crucible_head()
+    hand(d, 20, 44, .8, -.6, 24)                                                # over its eyes
     return outline(mirror(im))
 
 
 @sprite
 def serpent_see_open():
-    im, d = serpent_face("red", "blood", "orange")
-    poly(d, [(44, 30), (30, 36), (27, 46), (40, 44)], "ink")
-    poly(d, [(42, 33), (32, 38), (30, 44), (39, 42)], "yellow")
-    rect(d, 35, 36, 37, 42, "white")
+    im, d = crucible_head()
+    poly(d, [(44, 28), (22, 20), (18, 32), (26, 42), (43, 40)], "ink")
+    poly(d, [(42, 30), (24, 24), (21, 32), (28, 39), (41, 38)], "orange")
+    poly(d, [(40, 32), (27, 27), (25, 32), (30, 37), (39, 36)], "yellow")
+    rect(d, 31, 29, 34, 36, "white")
     return outline(mirror(im))
 
 
 @sprite
 def serpent_hear():
-    im, d = serpent_face("straw", "soil", "yellow")
-    hand(d, 17, 66, .12, -.99, 24)
+    im, d = ledger_head()
+    hand(d, 17, 56, .1, -1, 25)                                                 # over its ears
     return outline(mirror(im))
 
 
 @sprite
 def serpent_hear_open():
-    im, d = serpent_face("straw", "soil", "yellow")
-    d.ellipse((7, 40, 31, 68), fill=rgba("ink"))
-    d.ellipse((9, 42, 29, 66), fill=rgba("orange"))
-    d.ellipse((13, 47, 25, 61), fill=rgba("yellow"))
-    d.ellipse((17, 51, 22, 57), fill=rgba("white"))
+    im, d = ledger_head()
+    disc(d, 15, 50, 15, "ink"), disc(d, 15, 50, 13, "yellow"), disc(d, 15, 50, 10, "orange")
+    disc(d, 15, 50, 7, "yellow"), disc(d, 15, 50, 4, "white")
     return outline(mirror(im))
 
 
 @sprite
 def serpent_speak():
-    im, d = serpent_face("violet", "plum", "orchid")
-    hand(d, 26, 32, .8, -.6)
+    im, d = bellwether_head()
+    hand(d, 32, 30, .82, -.57, 20)                                              # over its mouth
     return outline(mirror(im))
 
 
 @sprite
 def serpent_speak_open():
-    im, d = serpent_face("violet", "plum", "orchid")
-    poly(d, [(47, 2), (34, 12), (31, 30), (47, 36)], "ink")
-    poly(d, [(47, 8), (38, 15), (36, 27), (47, 32)], "orchid")
-    for x, y in ((35, 13), (33, 19), (32, 25), (38, 30), (43, 32)):
-        poly(d, [(x, y), (x + 5, y + 1), (x + 1, y + 4)], "white")
-    return outline(mirror(im))
-
-
-def serpent_plate(main, dark, glow):
-    im, d = canvas(56)
-    poly(d, [(27, 3), (12, 9), (7, 24), (10, 42), (18, 52), (27, 53)], dark)
-    poly(d, [(27, 6), (15, 11), (11, 24), (14, 40), (20, 48), (27, 49)], main)
-    poly(d, [(8, 22), (1, 34), (4, 37), (11, 32)], "steel")                     # fins
-    d.line([(8, 22), (1, 34)], fill=rgba("silver"))
-    d.line([(27, 6), (15, 11), (11, 24)], fill=rgba(glow))
-    for y in (18, 28, 38):
-        d.line([(14, y), (23, y + 3)], fill=rgba(dark), width=2)
-    rect(d, 25, 12, 27, 44, dark)
-    d.ellipse((22, 22, 33, 33), fill=rgba("ink"))
-    d.ellipse((24, 24, 31, 31), fill=rgba(glow))
+    im, d = bellwether_head()
+    poly(d, [(47, 1), (39, 12), (35, 32), (47, 40)], "ink")
+    poly(d, [(47, 8), (42, 15), (39, 31), (47, 36)], "orchid")
+    for x, y in ((40, 12), (37, 19), (36, 26), (39, 33)):
+        poly(d, [(x, y), (x + 6, y + 2), (x + 1, y + 5)], "white")
     return outline(mirror(im))
 
 
 @sprite
 def serpent_body_see():
-    return serpent_plate("red", "blood", "orange")
+    """Crucible: an ingot mould, square and hot down the middle."""
+    im, d = canvas(56)
+    rect(d, 1, 16, 9, 41, "ink"), rect(d, 2, 17, 8, 40, "crag"), rect(d, 2, 17, 3, 40, "rock")
+    rect(d, 7, 5, 27, 50, "wine"), rect(d, 9, 7, 27, 48, "blood")
+    rect(d, 9, 7, 27, 9, "red"), rect(d, 9, 7, 11, 48, "red")
+    rect(d, 18, 13, 27, 43, "ink")
+    for y in range(16, 42, 6):
+        rect(d, 20, y, 27, y + 2, "orange")
+        rect(d, 25, y, 27, y + 2, "yellow")
+    for y in (13, 27, 41):
+        rect(d, 13, y, 14, y + 1, "ink")
+    return outline(mirror(im))
 
 
 @sprite
 def serpent_body_hear():
-    return serpent_plate("straw", "soil", "yellow")
+    """Ledger: a stack of coins, round and brassy."""
+    im, d = canvas(56)
+    disc(d, 27.5, 33, 20, "ink"), disc(d, 27.5, 33, 18, "loam"), disc(d, 27.5, 31, 18, "soil")
+    disc(d, 27.5, 25, 20, "ink"), disc(d, 27.5, 25, 19, "yellow"), disc(d, 27.5, 25, 16, "straw")
+    disc(d, 27.5, 25, 11, "sand"), disc(d, 27.5, 25, 9, "soil")
+    rect(d, 23, 20, 27, 30, "ink")                                              # the square hole
+    for i in range(24):
+        t = i * math.tau / 24
+        x, y = 27.5 + 18 * math.cos(t), 25 + 18 * math.sin(t)
+        rect(d, round(x), round(y), round(x), round(y), "loam")
+    return outline(mirror(im))
 
 
 @sprite
 def serpent_body_speak():
-    return serpent_plate("violet", "plum", "orchid")
+    """Bellwether: a rib and two swept blades, more gap than metal."""
+    im, d = canvas(56)
+    poly(d, [(27, 12), (14, 20), (1, 44), (4, 48), (18, 34), (27, 30)], "plum")
+    poly(d, [(27, 14), (15, 22), (4, 43), (18, 31), (27, 27)], "violet")
+    d.line([(25, 14), (14, 21), (3, 43)], fill=rgba("orchid"), width=2)
+    poly(d, [(27, 2), (22, 18), (23, 42), (27, 54)], "silver")
+    poly(d, [(27, 4), (25, 18), (25, 42), (27, 52)], "white")
+    rect(d, 25, 22, 27, 26, "orchid")
+    return outline(mirror(im))
 
 
 def terra_figure(pose, sway):
@@ -944,6 +1004,42 @@ def deck():
     rect(d, 38, 6, 57, 25, "ink")
     for y in range(8, 25, 4):
         rect(d, 40, y, 55, y + 1, "steel")
+    return im
+
+
+@sprite
+def shaft():
+    """One tile of the tower's shaft: rails and cable runs, all going up."""
+    im, d = canvas(64)
+    rect(d, 0, 0, 63, 63, "plum")
+    rect(d, 6, 0, 25, 63, "ink")
+    for x in (9, 13, 17, 21):                                                   # cables
+        rect(d, x, 0, x + 1, 63, "slate")
+        rect(d, x, 0, x, 63, "steel" if x in (9, 17) else "crag")
+    rect(d, 6, 28, 25, 33, "crag")
+    rect(d, 6, 28, 25, 28, "rock")
+    rect(d, 38, 0, 41, 63, "slate"), rect(d, 38, 0, 38, 63, "steel")            # a rail
+    rect(d, 52, 0, 55, 63, "slate"), rect(d, 52, 0, 52, 63, "steel")
+    for y in range(4, 64, 16):
+        rect(d, 42, y, 51, y + 2, "slate")
+        rect(d, 42, y, 51, y, "crag")
+    return im
+
+
+@sprite
+def crown():
+    """One tile of the deck at the top of the tower, out in the daylight."""
+    im, d = canvas(64)
+    rect(d, 0, 0, 63, 63, "rock")
+    r = random.Random(9)
+    for _ in range(40):
+        x, y = r.randrange(61), r.randrange(62)
+        rect(d, x, y, x + r.randrange(1, 4), y, r.choice(["stone", "crag"]))
+    for k in (0, 32):
+        rect(d, k, 0, k, 63, "crag"), rect(d, 0, k, 63, k, "crag")
+        rect(d, k + 1, 0, k + 1, 63, "stone"), rect(d, 0, k + 1, 63, k + 1, "stone")
+    for x, y in ((5, 5), (27, 5), (5, 27), (27, 27), (37, 37), (59, 37), (37, 59), (59, 59)):
+        d.point((x, y), fill=rgba("ink"))
     return im
 
 

@@ -1,4 +1,5 @@
-//! Draws the final battles: the tower, the serpent, Terra and the run.
+//! Draws the final battles: the tower's three places, the serpent, Terra and
+//! the run.
 
 use crate::art::{Art, H, W, fade, pal};
 use crate::fx::{Fx, Look, Particle};
@@ -6,7 +7,7 @@ use crate::hud;
 use crate::view::brackets;
 use macroquad::prelude::*;
 use redline_sortie::{
-    finale::{Act, Escape, Event, Finale, Foe, Move, Phase, Sense},
+    finale::{Act, Escape, Event, Finale, Foe, Move, Phase, Place, SENSES, Sense, place::chord},
     world::{JetState, heading_vec},
 };
 use std::f32::consts::TAU;
@@ -39,6 +40,17 @@ fn pie(c: Vec2, r: f32, from: f32, to: f32, colour: Color) {
 fn band(c: Vec2, inner: f32, outer: f32, colour: Color) {
     let rim = |i: usize, r: f32| c + heading_vec(i as f32 * TAU / SEGMENTS as f32) * r;
     for i in 0..SEGMENTS {
+        let (a, b, x, y) = (rim(i, inner), rim(i + 1, inner), rim(i, outer), rim(i + 1, outer));
+        draw_triangle(a, x, y, colour);
+        draw_triangle(a, y, b, colour);
+    }
+}
+
+/// Part of a filled ring, between two angles.
+fn arc(c: Vec2, (inner, outer): (f32, f32), (from, to): (f32, f32), colour: Color) {
+    let n = ((to - from) / TAU * 160.0).ceil().max(1.0) as usize;
+    let rim = |i: usize, r: f32| c + heading_vec(from + (to - from) * i as f32 / n as f32) * r;
+    for i in 0..n {
         let (a, b, x, y) = (rim(i, inner), rim(i + 1, inner), rim(i, outer), rim(i + 1, outer));
         draw_triangle(a, x, y, colour);
         draw_triangle(a, y, b, colour);
@@ -111,6 +123,13 @@ impl Arena {
                     }
                     self.jolt(9.0);
                 }
+                Event::Struck { pos } => {
+                    // The player's big weapons should look as if they hurt.
+                    self.fx.burst(pos, 14, 210.0, 9.0, 0.5, Look::Fire);
+                    self.fx.burst(pos, 16, 330.0, 1.0, 0.5, Look::Spark);
+                    self.jolt(3.0);
+                }
+                Event::Phase(Phase::Gate) => self.jolt(8.0),
                 Event::Reared { .. } | Event::GaleRose => self.jolt(2.0),
                 Event::Lunged { .. } | Event::LanceFired => self.jolt(4.0),
                 Event::ClampCut { pos, .. } => {
@@ -161,6 +180,11 @@ impl Arena {
             let pull = look.map_or(Vec2::ZERO, |p| (p - f.jet.pos - self.lead).clamp(-leash, leash));
             self.pull += (pull - self.pull) * (dt * 2.5).min(1.0);
             self.cam = f.jet.pos + self.lead + self.pull;
+            if f.place == Place::Shaft {
+                // The whole width of the shaft fits the screen.
+                self.cam.x *= 0.25;
+                self.cam.y -= 30.0;
+            }
             if run {
                 self.cam = vec2(f.jet.pos.x + 50.0, f.jet.pos.y * 0.35);
             }
@@ -183,6 +207,11 @@ impl Arena {
             if bare || dying {
                 puffs.push((s.pos, 7.0, 1.0));
             }
+        }
+        // Crucible drips molten metal as it goes.
+        if f.foe == Foe::Serpent && matches!(f.phase, Phase::Masks | Phase::Open | Phase::Gate) {
+            let hot: Vec<Vec2> = f.serpent.segs.iter().filter(|s| s.owner == 0).step_by(3).map(|s| s.pos).collect();
+            hot.into_iter().for_each(|p| self.fx.burst(p, 1, 40.0, 1.0, 0.7, Look::Spark));
         }
         puffs.extend(f.missiles.iter().chain(&f.seekers).map(|m| (m.pos - heading_vec(m.heading) * 8.0, 2.5, 0.5)));
         for (pos, size, life) in puffs {
@@ -215,7 +244,7 @@ impl Arena {
             self.draw_tower(art, f, origin);
         }
         for m in &f.marks {
-            let p = (m.pos - origin).round();
+            let p = (m.pos + m.vel(f) * ahead - origin).round();
             let t = 1.0 - m.fuse / m.total;
             let c = if f.foe == Foe::Terra { pal::YELLOW } else { pal::ORCHID };
             draw_circle(p.x, p.y, m.radius * t, fade(c, 0.25));
@@ -285,33 +314,75 @@ impl Arena {
 
     // --- places --------------------------------------------------------------
 
-    fn draw_deck(art: &Art, origin: Vec2, shown: impl Fn(Vec2) -> bool) {
+    fn draw_deck(art: &Art, name: &str, origin: Vec2, shown: impl Fn(Vec2) -> bool) {
         let (x0, y0) = ((origin.x / 64.0).floor(), (origin.y / 64.0).floor());
         for i in 0..=(W / 64.0) as i32 + 1 {
             for k in 0..=(H / 64.0) as i32 + 1 {
                 let at = (vec2(x0 + i as f32, y0 + k as f32) + 0.5) * 64.0;
                 if shown(at) {
-                    art.sprite("deck", at - origin, 0.0, WHITE, 1.0);
+                    art.sprite(name, at - origin, 0.0, WHITE, 1.0);
                 }
             }
         }
     }
 
     fn draw_tower(&self, art: &Art, f: &Finale, origin: Vec2) {
+        let climb = &f.defs.finale.climb;
+        let (c, r) = f.round();
+        if f.place == Place::Crown || (f.place == Place::Shaft && f.gate_open()) {
+            self.draw_sky(origin, c.y);
+        }
+        if f.has_shaft() {
+            // From the floor's edge up, or up to the crown.
+            let reach = chord(r, climb.half_width);
+            let (top, bottom) = match (f.place, f.gate_open()) {
+                (Place::Floor, _) => (f32::NEG_INFINITY, -reach),
+                (_, true) => (c.y + reach, f.base),
+                _ => (f32::NEG_INFINITY, f.base),
+            };
+            self.draw_climb(art, f, origin, top, bottom);
+        }
+        if f.has_round() {
+            if f.place == Place::Floor {
+                self.draw_floor(art, f, origin);
+            } else {
+                self.draw_crown(art, f, origin);
+            }
+        }
+    }
+
+    /// The round wall, with a way through it at angle `at` if a gate is open.
+    fn draw_wall(&self, f: &Finale, origin: Vec2, at: f32, bands: &[(f32, f32, Color)]) {
+        let (c, r) = f.round();
+        let c = c - origin;
+        let half = if f.gate_open() { (f.defs.finale.climb.half_width / r).asin() } else { 0.0 };
+        let span = (at + half, at + TAU - half);
+        for &(inner, outer, colour) in bands {
+            arc(c, (r + inner, r + outer), span, colour);
+        }
+        for i in 0..72 {
+            let a = span.0 + (span.1 - span.0) * (i as f32 + (self.time * 0.6).fract()) / 72.0;
+            let p = (c + heading_vec(a) * (r + 5.0)).round();
+            draw_rectangle(p.x - 2.0, p.y - 2.0, 4.0, 4.0, pal::ICE);
+        }
+    }
+
+    fn draw_floor(&self, art: &Art, f: &Finale, origin: Vec2) {
         let r = f.defs.finale.arena.radius;
-        Self::draw_deck(art, origin, |p| p.length() < r + 60.0);
+        Self::draw_deck(art, "deck", origin, |p| p.length() < r + 60.0);
         let c = -origin;
         for ring in [250.0, 480.0, 700.0] {
             band(c, ring, ring + 3.0, fade(pal::STEEL, 0.6));
         }
-        // The platform sits on the floor until it lifts towards the camera.
-        let rising = if f.platform_down() { 0.0 } else { (f.phase_time / 6.0).min(1.0) };
-        let gone = matches!(f.phase, Phase::Breach | Phase::Clear) && !f.platform_down();
-        if !gone && rising < 1.0 {
-            art.sprite("platform", c + vec2(10.0, 14.0), 0.0, fade(BLACK, 0.4 * (1.0 - rising)), 1.0);
-            art.sprite("platform", c, 0.0, fade(WHITE, 1.0 - rising), 1.0 + rising * rising * 2.0);
+        if f.platform_down() {
+            art.sprite("platform", c + vec2(10.0, 14.0), 0.0, fade(BLACK, 0.4), 1.0);
+            art.sprite("platform", c, 0.0, WHITE, 1.0);
         } else {
+            // Off its clamps, and starting to rise.
+            let up = (f.phase_time / 5.0).min(1.0);
             band(c, 0.0, 150.0, fade(BLACK, 0.5));
+            art.sprite("platform", c + vec2(10.0, 14.0) * (1.0 + 3.0 * up), 0.0, fade(BLACK, 0.35), 1.0);
+            art.sprite("platform", c, 0.0, WHITE, 1.0 + 0.25 * up);
         }
         for k in &f.clamps {
             let p = k.pos - origin;
@@ -330,14 +401,159 @@ impl Arena {
                 }
             }
         }
-        // The wall, and the dark beyond it.
-        band(c, r, r + 10.0, pal::STEEL);
-        band(c, r + 10.0, r + 34.0, pal::CRAG);
-        band(c, r + 34.0, r + 900.0, pal::INK);
-        for i in 0..72 {
-            let a = (i as f32 + (self.time * 0.6).fract()) * TAU / 72.0;
-            let p = (c + heading_vec(a) * (r + 5.0)).round();
-            draw_rectangle(p.x - 2.0, p.y - 2.0, 4.0, 4.0, pal::ICE);
+        let bands = [(0.0, 10.0, pal::STEEL), (10.0, 34.0, pal::CRAG), (34.0, 1000.0, pal::INK)];
+        self.draw_wall(f, origin, -TAU / 4.0, &bands);
+        if f.gate_open() {
+            self.draw_chevrons(origin, -r + 40.0, f.defs.finale.climb.half_width);
+        }
+    }
+
+    /// Lights running the way the player should go.
+    fn draw_chevrons(&self, origin: Vec2, from: f32, half: f32) {
+        for k in 0..5 {
+            let y = from - k as f32 * 46.0 - origin.y;
+            let on = (self.time * 9.0) as i32 % 5 == k;
+            for x in [-half * 0.5, 0.0, half * 0.5] {
+                let x = x - origin.x;
+                let c = fade(pal::YELLOW, if on { 0.95 } else { 0.35 });
+                draw_triangle(vec2(x, y - 14.0), vec2(x - 20.0, y + 8.0), vec2(x, y - 2.0), c);
+                draw_triangle(vec2(x, y - 14.0), vec2(x + 20.0, y + 8.0), vec2(x, y - 2.0), c);
+            }
+        }
+    }
+
+    /// The shaft, between two heights.
+    fn draw_climb(&self, art: &Art, f: &Finale, origin: Vec2, top: f32, bottom: f32) {
+        let half = f.defs.finale.climb.half_width;
+        let (left, right) = (-half - origin.x, half - origin.x);
+        let (y0, y1) = ((top - origin.y).max(-40.0), (bottom - origin.y).min(H + 40.0));
+        if y1 <= y0 {
+            return;
+        }
+        Self::draw_deck(art, "shaft", origin, |p| p.x.abs() < half + 32.0 && p.y > top - 32.0 && p.y < bottom + 32.0);
+        // Ribs across it, and the height on the wall beside every fourth.
+        const RIB: f32 = 160.0;
+        let first = ((origin.y + y0) / RIB).floor() as i32;
+        for k in first..=((origin.y + y1) / RIB).ceil() as i32 {
+            let y = (k as f32 * RIB - origin.y).round();
+            if y < y0 || y > y1 {
+                continue;
+            }
+            draw_rectangle(left, y, half * 2.0, 10.0, fade(pal::INK, 0.75));
+            draw_rectangle(left, y, half * 2.0, 2.0, pal::STEEL);
+        }
+        for (x, w) in [(left - 700.0, 700.0), (right, 700.0)] {
+            draw_rectangle(x, y0, w, y1 - y0, pal::INK);
+        }
+        for (x, side) in [(left, -1.0f32), (right, 1.0)] {
+            let put =
+                |off: f32, w: f32, c| draw_rectangle(if side < 0.0 { x - off - w } else { x + off }, y0, w, y1 - y0, c);
+            put(0.0, 4.0, pal::STEEL);
+            put(4.0, 20.0, pal::CRAG);
+            put(24.0, 3.0, pal::WINE);
+        }
+        for k in first..=((origin.y + y1) / RIB).ceil() as i32 {
+            let y = (k as f32 * RIB - origin.y).round();
+            if y < y0 || y > y1 {
+                continue;
+            }
+            // Lamps, lit in turn on the way up.
+            let on = (self.time * 6.0) as i32 + k;
+            let c = if on.rem_euclid(4) == 0 { pal::YELLOW } else { pal::RED };
+            draw_rectangle(left - 17.0, y - 3.0, 8.0, 14.0, c);
+            draw_rectangle(right + 9.0, y - 3.0, 8.0, 14.0, c);
+            if k % 4 == 0 {
+                let metres = -k * RIB as i32 / 10;
+                art.label(&format!("{metres}"), left - 62.0, y, pal::GREY, 1.0);
+            }
+        }
+        if f.place == Place::Shaft && y1 < H + 40.0 {
+            self.draw_bottom(art, f, origin);
+        }
+    }
+
+    /// What is coming up behind: the platform, or doors closing after the serpent.
+    fn draw_bottom(&self, art: &Art, f: &Finale, origin: Vec2) {
+        let half = f.defs.finale.climb.half_width;
+        let (left, y) = (-half - origin.x, (f.base - origin.y).round());
+        draw_rectangle(left, y, half * 2.0, 700.0, pal::INK);
+        if f.foe == Foe::Terra {
+            art.sprite("platform", vec2(-origin.x, y + 186.0), 0.0, WHITE, 1.0);
+            let glow = 0.5 + 0.3 * (self.time * 12.0).sin();
+            draw_rectangle(left, y, half * 2.0, 4.0, pal::ORANGE);
+            draw_rectangle(left, y - 6.0, half * 2.0, 6.0, fade(pal::YELLOW, glow * 0.5));
+        } else {
+            draw_rectangle(left, y, half * 2.0, 40.0, pal::CRAG);
+            draw_rectangle(left, y, half * 2.0, 3.0, pal::SILVER);
+            for i in 0..12 {
+                let x = left + i as f32 * 40.0;
+                let c = if i % 2 == 0 { pal::YELLOW } else { pal::INK };
+                draw_triangle(vec2(x, y + 24.0), vec2(x + 40.0, y + 24.0), vec2(x + 20.0, y + 8.0), c);
+            }
+        }
+    }
+
+    /// Open sky, a long way up, drifting by.
+    fn draw_sky(&self, origin: Vec2, seed: f32) {
+        clear_background(pal::NAVY);
+        for i in 0..26 {
+            let h = |k: f32| ((i as f32 * 53.3 + k).sin() * 7_919.7).fract().abs();
+            // Far below, so it moves less than the tower does.
+            let x = (h(1.0) * 1200.0 - origin.x * 0.3 + self.time * 14.0).rem_euclid(1000.0) - 180.0;
+            let y = (h(2.0) * 900.0 - (origin.y - seed) * 0.3).rem_euclid(620.0) - 130.0;
+            let r = 18.0 + h(3.0) * 34.0;
+            for (dx, dy, k) in [(0.0, 0.0, 1.0), (1.0, 0.25, 0.8), (-1.0, 0.3, 0.7), (2.0, 0.4, 0.5)] {
+                draw_circle(x + dx * r, y + dy * r, r * k, fade(pal::SKY, 0.32));
+            }
+        }
+    }
+
+    fn draw_crown(&self, art: &Art, f: &Finale, origin: Vec2) {
+        let (middle, r) = f.round();
+        let c = middle - origin;
+        // A broad ring of pale deck round the mouth of the shaft.
+        Self::draw_deck(art, "crown", origin, |p| p.distance(middle) < r + 46.0);
+        // The corners of the tiles that stick out over the edge.
+        if f.place == Place::Crown {
+            band(c, r + 34.0, r + 96.0, pal::NAVY);
+        }
+        for ring in [260.0, 440.0] {
+            band(c, ring, ring + 3.0, fade(pal::LOAM, 0.8));
+        }
+        let mouth = 196.0;
+        band(c, mouth, mouth + 14.0, pal::CRAG);
+        band(c, mouth, mouth + 3.0, pal::INK);
+        band(c, 0.0, mouth, pal::INK);
+        if f.foe == Foe::Terra {
+            // The platform comes up out of it and away past the camera.
+            let up = if f.place == Place::Crown && !matches!(f.phase, Phase::Fight(_)) {
+                1.0
+            } else if f.place == Place::Crown {
+                (f.phase_time / 6.0).min(1.0)
+            } else {
+                0.0
+            };
+            let size = 0.8 + 2.4 * up * up;
+            if up < 1.0 {
+                art.sprite("platform", c + vec2(14.0, 20.0) * up * 5.0, 0.0, fade(BLACK, 0.3 * (1.0 - up)), size);
+                art.sprite("platform", c, 0.0, fade(WHITE, 1.0 - up * up), size);
+            }
+        } else {
+            // Shut tight: this one is going nowhere.
+            band(c, 0.0, mouth - 4.0, pal::WINE);
+            for i in 0..6 {
+                let (a, b) = (heading_vec(i as f32 * TAU / 6.0), heading_vec(i as f32 * TAU / 6.0 + 1.4));
+                let (p, q) = (c + a * (mouth - 4.0), c + b * 40.0);
+                draw_line(p.x, p.y, q.x, q.y, 5.0, pal::INK);
+            }
+            draw_circle(c.x, c.y, 26.0, pal::INK);
+            let beat = 0.5 + 0.5 * (self.time * 5.0).sin();
+            draw_circle(c.x, c.y, 18.0, fade(pal::RED, 0.4 + 0.6 * beat));
+        }
+        self.draw_wall(f, origin, TAU / 4.0, &[(0.0, 10.0, pal::SILVER), (10.0, 34.0, pal::CRAG)]);
+        if f.gate_open() {
+            let from = middle.y + chord(r, f.defs.finale.climb.half_width) + 200.0;
+            self.draw_chevrons(origin, from, f.defs.finale.climb.half_width);
         }
     }
 
@@ -356,7 +572,7 @@ impl Arena {
                 draw_circle(x - r, y + 6.0, r * 0.7, fade(pal::SKY, 0.30));
             }
         }
-        Self::draw_deck(art, origin, |p| p.x < d.outside && p.y.abs() < d.half_width + 40.0);
+        Self::draw_deck(art, "deck", origin, |p| p.x < d.outside && p.y.abs() < d.half_width + 40.0);
         let mut x = (origin.x / 32.0).floor() * 32.0;
         while x < origin.x + W + 32.0 && x < d.outside + 90.0 {
             let jag = if x > d.outside - 260.0 { ((x * 0.37).sin() * 43.0).abs() } else { 0.0 };
@@ -424,22 +640,22 @@ impl Arena {
                     let q = place(i + 1);
                     if p.distance(q) < 90.0 {
                         draw_line(p.x, p.y, q.x, q.y, 14.0, pal::INK);
-                        draw_line(p.x, p.y, q.x, q.y, 8.0, pal::STEEL);
+                        draw_line(p.x, p.y, q.x, q.y, 8.0, [pal::ORANGE, pal::SAND, pal::ICE][s.owner]);
                     }
                 }
                 art.sprite(&name, p, s.heading, WHITE, 1.0);
                 // A mask that is losing its sense's fight glows while it holds it.
-                if s.face && f.denied([Sense::See, Sense::Hear, Sense::Speak][s.owner]) {
+                if s.face && f.denied(SENSES[s.owner]) {
                     draw_circle_lines(p.x, p.y, 46.0 + 4.0 * (self.time * 9.0).sin(), 3.0, pal::WHITE);
                 }
             }
         }
-        if let Move::Rear { time } = sp.state
-            && f.phase != Phase::Dying
+        if let Move::Rear { time, wait, .. } = sp.state
+            && matches!(f.phase, Phase::Masks | Phase::Open)
         {
             let p = sp.head - origin;
             let dir = heading_vec(sp.heading);
-            let t = time / f.defs.finale.serpent.rear;
+            let t = time / wait;
             for k in 0..9 {
                 let q = p + dir * (70.0 + k as f32 * 62.0);
                 let side = dir.perp() * 16.0;
@@ -463,9 +679,10 @@ impl Arena {
                 Act::Bloom { time } => {
                     pose = "terra_cast";
                     let (r, k) = (d.bloom_radius[t.stage], time / d.bloom_charge);
-                    band(p, 0.0, r, fade(pal::LEAF, 0.10 + 0.14 * k));
-                    band(p, r - 2.0, r, pal::LEAF);
-                    band(p, (r * k - 3.0).max(0.0), r * k, pal::YELLOW);
+                    let c = t.bloom - origin;
+                    band(c, 0.0, r, fade(pal::LEAF, 0.10 + 0.14 * k));
+                    band(c, r - 2.0, r, pal::LEAF);
+                    band(c, (r * k - 3.0).max(0.0), r * k, pal::YELLOW);
                 }
                 Act::Gale { time, angle, dir, .. } => {
                     pose = "terra_sweep";
@@ -511,6 +728,27 @@ impl Arena {
                             let on = !held || (self.time * 14.0) as i32 % 2 == 0;
                             beam(p, dir, d.lance_width * 2.0, fade(pal::YELLOW, if on && held { 0.35 } else { 0.10 }));
                             beam(p, dir, 1.0, pal::YELLOW);
+                        }
+                    }
+                }
+                Act::Gust { time, .. } => {
+                    pose = "terra_sweep";
+                    let half = f.defs.finale.climb.half_width;
+                    let left = -half - origin.x;
+                    for (far, gap) in t.gusts(d) {
+                        let (a, b) = (gap - d.gust_gap - origin.x, gap + d.gust_gap - origin.x);
+                        let y = t.pos.y + far.max(46.0) - origin.y;
+                        // Waiting to go, it shows its gap. Then it falls.
+                        let k = if far > 0.0 { 1.0 } else { 0.35 * (time / d.gust_charge).min(1.0) };
+                        if far < -d.gust_speed * d.gust_every {
+                            continue;
+                        }
+                        for (x, w) in [(left, a - left), (b, left + half * 2.0 - b)] {
+                            draw_rectangle(x, y - 16.0, w, 32.0, fade(pal::ICE, 0.45 * k));
+                            draw_rectangle(x, y + 14.0, w, 3.0, fade(pal::WHITE, k));
+                        }
+                        for x in [a, b] {
+                            draw_rectangle(x - 2.0, y - 20.0, 4.0, 40.0, fade(pal::YELLOW, k.max(0.6)));
                         }
                     }
                 }
@@ -567,6 +805,9 @@ impl Arena {
                 let (a, b) = (p + d * 3.0, p + d * 8.0);
                 draw_line(a.x, a.y, b.x, b.y, 1.0, fade(pal::WHITE, 0.7));
             }
+        }
+        if let Some(p) = f.exit() {
+            hud::pointer(art, me, p - origin, pal::YELLOW);
         }
         if let Some(c) = f.clamps.iter().find(|c| c.lit && c.hull > 0.0 && f.phase == Phase::Clamps) {
             hud::pointer(art, me, c.pos - origin, pal::YELLOW);

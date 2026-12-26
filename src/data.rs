@@ -336,6 +336,27 @@ pub struct ArenaDef {
     pub respawn: f32,
 }
 
+/// The shaft above the arena, and the crown above that.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ClimbDef {
+    pub half_width: f32,
+    pub rate: f32,
+    pub leash: f32,
+    pub ahead: f32,
+    pub closest: f32,
+    pub shove: f32,
+    pub furthest: f32,
+    pub curtain: usize,
+    pub curtain_time: f32,
+    pub lance_fan: f32,
+    pub bloom_side: f32,
+    pub rain_rows: usize,
+    pub rain_every: f32,
+    pub pod_fall: f32,
+    pub crown_radius: f32,
+    pub crown_gap: f32,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct PodsDef {
     pub every: f32,
@@ -353,6 +374,7 @@ pub struct SerpentDef {
     pub mask: f32,
     pub body: f32,
     pub mend: f32,
+    pub rally: f32,
     pub body_factor: f32,
     pub spacing: f32,
     pub bodies: usize,
@@ -362,6 +384,7 @@ pub struct SerpentDef {
     pub turn_rate: f32,
     pub weave: f32,
     pub rear: f32,
+    pub rear_again: f32,
     pub lunge_time: f32,
     pub lunge_speed: f32,
     pub jaw: f32,
@@ -393,7 +416,8 @@ pub struct SerpentDef {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct TerraDef {
-    pub hull: f32,
+    pub hull: [f32; 3],
+    pub mend: f32,
     pub missile_factor: f32,
     pub cannon_factor: f32,
     pub radius: f32,
@@ -408,7 +432,7 @@ pub struct TerraDef {
     pub lance_hold: f32,
     pub lance_fire: f32,
     pub lance_width: f32,
-    pub lance_turn: f32,
+    pub lance_turn: [f32; 3],
     pub lance_damage: f32,
     pub bloom_charge: f32,
     pub bloom_radius: [f32; 3],
@@ -425,6 +449,12 @@ pub struct TerraDef {
     pub gale_throw: f32,
     pub gale_tumble: f32,
     pub wall_damage: f32,
+    pub gust_charge: f32,
+    pub gust_gap: f32,
+    pub gust_speed: f32,
+    pub gust_every: f32,
+    pub gust_shift: f32,
+    pub gusts: usize,
     pub stars: [usize; 3],
     pub star_fuse: f32,
     pub star_radius: f32,
@@ -454,6 +484,7 @@ pub struct EscapeDef {
 pub struct FinaleDef {
     pub jet: UpgradeDef,
     pub arena: ArenaDef,
+    pub climb: ClimbDef,
     pub pods: PodsDef,
     pub serpent: SerpentDef,
     pub terra: TerraDef,

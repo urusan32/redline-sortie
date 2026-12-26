@@ -58,7 +58,7 @@ sprites! {
     "crater_forest", "bridge_gone", "serpent_see", "serpent_hear", "serpent_speak", "serpent_see_open",
     "serpent_hear_open", "serpent_speak_open", "serpent_body_see", "serpent_body_hear", "serpent_body_speak",
     "terra", "terra_sway", "terra_cast", "terra_sweep", "talon", "pod", "clamp", "debris_a", "debris_b", "deck",
-    "platform",
+    "shaft", "crown", "platform",
 }
 
 /// Sprites that point somewhere, drawn nose up and turned in code.

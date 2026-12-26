@@ -24,19 +24,36 @@ pub enum Move {
     Weave {
         time: f32,
     },
-    /// Drawn up to strike. The warning before a lunge.
+    /// Drawn up to strike. The warning before a lunge. `more` is how many
+    /// lunges follow this one, each with a shorter warning.
     Rear {
         time: f32,
+        wait: f32,
+        more: u32,
     },
     Lunge {
         time: f32,
         bitten: bool,
+        more: u32,
+    },
+    /// In the shaft, a lunge that has gone by comes straight back up one side,
+    /// so that nothing is left behind the player.
+    Return {
+        time: f32,
+        side: f32,
+        more: u32,
     },
     /// Circling a point, closing in.
     Coil {
         time: f32,
         centre: Vec2,
         dir: f32,
+        volley: f32,
+    },
+    /// In the shaft, where there is no room to coil: it climbs in wide swings
+    /// and shakes shot down on the player.
+    Rake {
+        time: f32,
         volley: f32,
     },
 }
@@ -79,8 +96,7 @@ pub fn seg_radius(s: &Seg) -> f32 {
 }
 
 impl Serpent {
-    pub fn new(d: &SerpentDef) -> Self {
-        let head = vec2(0.0, -260.0);
+    pub fn new(d: &SerpentDef, head: Vec2) -> Self {
         let mut segs = vec![];
         for owner in 0..3 {
             for i in 0..=d.bodies {
@@ -107,21 +123,22 @@ impl Serpent {
         }
     }
 
-    /// Mends some of the damage after a loss. Masks already broken stay broken.
-    pub(super) fn ready(&mut self, d: &SerpentDef, phase: Phase, again: bool) {
-        if phase == Phase::Open && again {
+    /// After a loss it mends some of the damage and starts from `again`. Masks
+    /// already broken stay broken.
+    pub(super) fn ready(&mut self, d: &SerpentDef, phase: Phase, again: Option<Vec2>) {
+        if phase == Phase::Open && again.is_some() {
             self.hull = (self.hull + d.body * d.mend).min(d.body);
         }
-        for m in self.masks.iter_mut().filter(|m| again && **m > 0.0) {
+        for m in self.masks.iter_mut().filter(|m| again.is_some() && **m > 0.0) {
             *m = (*m + d.mask * d.mend).min(d.mask);
         }
         self.denial = None;
         self.next_denial = d.denial_every;
         self.state = Move::Weave { time: 0.0 };
         self.cooldowns = [2.5, 5.0, 7.0];
-        if again {
+        if let Some(head) = again {
             // Away from where the new jet arrives.
-            *self = Self { masks: self.masks, hull: self.hull, segs: self.segs.clone(), ..Self::new(d) };
+            *self = Self { masks: self.masks, hull: self.hull, segs: self.segs.clone(), ..Self::new(d, head) };
         }
     }
 
@@ -170,6 +187,13 @@ impl Finale {
                     self.deny(d);
                 }
             }
+            Phase::Gate => {
+                self.flee(d);
+                self.serpent.follow(d);
+                if self.step_gate() {
+                    self.enter(if self.place == Place::Crown { Phase::Open } else { Phase::Masks }, false);
+                }
+            }
             Phase::Dying => {
                 // It comes apart from the tail, a segment at a time.
                 let left = 1 + ((3.0 - self.phase_time) / 0.22).max(0.0) as usize;
@@ -192,53 +216,96 @@ impl Finale {
 
     fn fly_serpent(&mut self, d: &SerpentDef) {
         let angry = self.phase == Phase::Open;
-        let hurry = if angry { 1.2 } else { 1.0 };
-        let wall = self.defs.finale.arena.radius;
+        let hurry = if angry { 1.3 } else { 1.0 };
+        let shaft = self.place == Place::Shaft;
+        let half = self.defs.finale.climb.half_width;
+        let lift = self.lift();
         let jet = self.jet.pos;
-        let lead = jet + self.jet.vel * 0.35;
         let time = self.phase_time;
         let turn = d.turn_rate.to_radians();
         let sp = &mut self.serpent;
+        // The whole length is carried up the shaft, and flies as if that stood still.
+        sp.head += lift * DT;
+        sp.trail.iter_mut().for_each(|p| *p += lift * DT);
         let to = jet - sp.head;
         let dist = to.length();
+        // Where the jet will be when a lunge gets there.
+        let lead = jet + (self.jet.vel - lift) * (dist / d.lunge_speed).min(0.7);
+        // In the shaft it hunts from above in a figure of eight, which keeps its
+        // whole length ahead of the jet.
+        let swing = |wide: f32, fast: f32| {
+            vec2((time * fast).sin() * half * wide, jet.y - 200.0 + (time * fast * 2.0).sin() * 60.0)
+        };
+        let head = sp.head;
+        let ahead = |at: Vec2| (angle_of(at - head), turn * 2.4, (at.distance(head) * 3.0).clamp(200.0, 640.0));
         // Heading, turn rate and speed wanted.
         let (want, turn, speed) = match &mut sp.state {
             Move::Weave { time: left } => {
                 *left += DT;
                 if *left > d.weave / hurry && dist < 620.0 {
-                    sp.state = if sp.coil_next {
+                    sp.state = if sp.coil_next && shaft {
+                        self.events.push(Event::Raked);
+                        Move::Rake { time: 0.0, volley: 0.7 }
+                    } else if sp.coil_next {
                         self.events.push(Event::Coiled);
                         let dir = heading_vec(sp.heading).perp().dot(-to).signum();
-                        Move::Coil { time: 0.0, centre: jet, dir, volley: 1.4 }
+                        Move::Coil { time: 0.0, centre: jet, dir, volley: 1.0 }
                     } else {
                         self.events.push(Event::Reared { pos: sp.head });
-                        Move::Rear { time: 0.0 }
+                        Move::Rear { time: 0.0, wait: d.rear, more: if shaft || angry { 1 } else { 0 } }
                     };
                     sp.coil_next = !sp.coil_next;
                 }
-                // Passes over a jet that is close, rather than sitting on it.
-                let aim = if dist < 150.0 { sp.heading } else { angle_of(to) };
-                (aim + (time * 2.3).sin() * 0.95, turn, d.speed * hurry)
-            }
-            Move::Rear { time: left } => {
-                *left += DT;
-                if *left > d.rear {
-                    self.events.push(Event::Lunged { pos: sp.head });
-                    sp.state = Move::Lunge { time: 0.0, bitten: false };
+                if shaft {
+                    ahead(swing(0.7, 1.7))
+                } else {
+                    // Passes over a jet that is close, rather than sitting on it.
+                    let aim = if dist < 150.0 { sp.heading } else { angle_of(to) };
+                    (aim + (time * 2.3).sin() * 0.95, turn, d.speed * hurry)
                 }
-                (angle_of(lead - sp.head), turn * 2.4, 70.0)
             }
-            Move::Lunge { time: left, bitten } => {
+            Move::Rear { time: left, wait, more } => {
+                *left += DT;
+                if *left > *wait {
+                    self.events.push(Event::Lunged { pos: sp.head });
+                    sp.state = Move::Lunge { time: 0.0, bitten: false, more: *more };
+                }
+                (angle_of(lead - sp.head), turn * 3.2, if shaft { 20.0 } else { 70.0 })
+            }
+            Move::Lunge { time: left, bitten, more } => {
                 *left += DT;
                 let bite = !*bitten && dist < d.jaw;
                 *bitten |= bite;
-                if *left > d.lunge_time {
-                    sp.state = Move::Weave { time: 0.0 };
+                if shaft && (*left > d.lunge_time || to.y < -110.0) {
+                    let side = if head.x < jet.x { -1.0 } else { 1.0 };
+                    sp.state = Move::Return { time: 0.0, side, more: *more };
+                } else if *left > d.lunge_time {
+                    sp.state = match *more {
+                        0 => Move::Weave { time: 0.0 },
+                        n => {
+                            self.events.push(Event::Reared { pos: sp.head });
+                            Move::Rear { time: 0.0, wait: d.rear_again, more: n - 1 }
+                        }
+                    };
                 }
                 if bite {
                     self.hurt(d.bite);
                 }
                 (self.serpent.heading, 0.0, d.lunge_speed)
+            }
+            Move::Return { time: left, side, more } => {
+                *left += DT;
+                let at = vec2(*side * half * 0.6, jet.y - 230.0);
+                if to.y > 170.0 || *left > 2.0 {
+                    sp.state = match *more {
+                        0 => Move::Weave { time: 0.0 },
+                        n => {
+                            self.events.push(Event::Reared { pos: head });
+                            Move::Rear { time: 0.0, wait: d.rear_again, more: n - 1 }
+                        }
+                    };
+                }
+                (angle_of(at - head), turn * 4.0, 640.0)
             }
             Move::Coil { time: left, centre, dir, volley } => {
                 *left += DT;
@@ -258,19 +325,71 @@ impl Finale {
                 if fire {
                     let from: Vec<Vec2> = self.serpent.segs.iter().skip(1).step_by(4).map(|s| s.pos).collect();
                     for pos in from {
-                        self.enemy_shot(pos, angle_of(middle - pos), 190.0, d.coil_damage);
+                        self.enemy_shot(pos, angle_of(middle - pos), 230.0, d.coil_damage);
                         self.events.push(Event::EnemyFired { pos });
                     }
                 }
                 (want, turn * 2.6, d.coil_speed)
             }
+            Move::Rake { time: left, volley } => {
+                *left += DT;
+                *volley -= DT;
+                let fire = *volley <= 0.0;
+                if fire {
+                    *volley = d.coil_every;
+                }
+                if *left > d.coil_time * 0.8 {
+                    sp.state = Move::Weave { time: 0.0 };
+                }
+                if fire {
+                    // Only from above, so it can be read.
+                    let above = |s: &&Seg| s.pos.y < jet.y - 60.0;
+                    let from: Vec<Vec2> = self.serpent.segs.iter().filter(above).step_by(5).map(|s| s.pos).collect();
+                    for pos in from {
+                        let to = jet + (self.jet.vel - lift) * 0.45 - pos;
+                        self.enemy_shot(pos, angle_of(to), 230.0, d.coil_damage);
+                        self.events.push(Event::EnemyFired { pos });
+                    }
+                }
+                ahead(swing(0.75, 2.3))
+            }
         };
+        let margin = if shaft { 50.0 } else { 90.0 };
+        let near = self.outside(self.serpent.head, margin).filter(|b| heading_vec(self.serpent.heading).dot(*b) < 0.0);
+        let (want, turn) = match near {
+            // A lunge in the shaft may run along the wall.
+            Some(b) if !(shaft && matches!(self.serpent.state, Move::Lunge { .. })) => {
+                let round = if shaft { b.normalize() + vec2(0.0, -0.8) } else { self.round().0 - self.serpent.head };
+                (angle_of(round), turn.max(3.4))
+            }
+            _ => (want, turn),
+        };
+        self.advance(d, want, turn, speed);
+        self.serpent.head = self.inside(self.serpent.head, 30.0);
+        self.serpent.trail[0] = self.serpent.head;
+    }
+
+    /// Runs for the way out, as fast as it can.
+    fn flee(&mut self, d: &SerpentDef) {
+        let to = match self.place {
+            Place::Floor => vec2(0.0, -self.defs.finale.arena.radius - 620.0),
+            _ => self.round().0,
+        };
+        let away = to - self.serpent.head;
+        let (want, speed) = if away.length() > 260.0 {
+            (angle_of(away) + (self.phase_time * 4.0).sin() * 0.35, d.lunge_speed * 0.8)
+        } else {
+            // There already: turns on the spot until the jet comes.
+            (self.serpent.heading + 1.0, 190.0)
+        };
+        self.advance(d, want, 4.0, speed);
+    }
+
+    fn advance(&mut self, d: &SerpentDef, want: f32, turn: f32, speed: f32) {
         let sp = &mut self.serpent;
-        let out = sp.head.length() > wall - 90.0 && heading_vec(sp.heading).dot(sp.head) > 0.0;
-        let (want, turn) = if out { (angle_of(-sp.head), turn.max(3.4)) } else { (want, turn) };
         sp.heading = turn_towards(sp.heading, want, turn * DT);
         sp.speed += (speed - sp.speed) * (6.0 * DT).min(1.0);
-        sp.head = (sp.head + heading_vec(sp.heading) * sp.speed * DT).clamp_length_max(wall - 30.0);
+        sp.head += heading_vec(sp.heading) * sp.speed * DT;
         sp.trail.push_front(sp.head);
         // Keep the whole length and a little over, however slowly it was laid.
         let need = (sp.segs.last().map_or(0.0, |s| s.along) + d.spacing) * 1.2;
@@ -299,11 +418,18 @@ impl Finale {
                 continue;
             };
             self.serpent.cooldowns[owner] = match sense {
+                Sense::See if self.place == Place::Shaft => {
+                    self.curtain(pos, d.slag_damage);
+                    self.events.push(Event::EnemyFired { pos });
+                    d.slag_every
+                }
                 Sense::See => {
                     let start = self.rng.unit() * TAU;
-                    for i in 0..d.slag_shots {
-                        let a = start + i as f32 * TAU / d.slag_shots as f32;
-                        self.enemy_shot(pos + heading_vec(a) * 30.0, a, d.slag_speed, d.slag_damage);
+                    // Two rings, the slower one filling the gaps in the first.
+                    for i in 0..d.slag_shots * 2 {
+                        let a = start + i as f32 * PI / d.slag_shots as f32;
+                        let speed = d.slag_speed * if i % 2 == 0 { 1.0 } else { 0.7 };
+                        self.enemy_shot(pos + heading_vec(a) * 30.0, a, speed, d.slag_damage);
                     }
                     self.events.push(Event::EnemyFired { pos });
                     d.slag_every
@@ -327,20 +453,29 @@ impl Finale {
     }
 
     /// Strikes everywhere the jet will be if the player changes nothing, a held
-    /// turn included. Any change of mind beats it.
+    /// turn included, and everywhere it would be by levelling out or turning the
+    /// other way instead.
     fn forecast(&mut self, d: &SerpentDef) {
-        let (mut pos, mut heading) = (self.jet.pos, self.jet.heading);
         let speed = self.jet.vel.length();
-        let mut t = 0.0;
-        for i in 0..d.forecast_marks {
-            let at = d.forecast_first + i as f32 * d.forecast_gap;
-            while t < at {
-                heading += self.jet.turn_vel * DT;
-                pos += heading_vec(heading) * speed * DT;
-                t += DT;
+        let hedge = if self.jet.turn_vel.abs() > 0.6 { 0.0 } else { self.jet_def.turn_rate.to_radians() * 0.45 };
+        let side = self.rng.signed().signum();
+        let wall = self.defs.finale.climb.half_width - INSET;
+        for turn in [self.jet.turn_vel, hedge * side] {
+            let (mut pos, mut heading, mut t) = (self.jet.pos, self.jet.heading, 0.0);
+            for i in 0..d.forecast_marks {
+                let at = d.forecast_first + i as f32 * d.forecast_gap;
+                while t < at {
+                    heading += turn * DT;
+                    pos += heading_vec(heading) * speed * DT;
+                    t += DT;
+                    // The jet will bounce off the sides of the shaft.
+                    if self.place == Place::Shaft && pos.x.abs() > wall {
+                        pos.x = pos.x.signum() * wall * 2.0 - pos.x;
+                        heading = PI - heading;
+                    }
+                }
+                self.mark(pos, d.forecast_radius, at, d.forecast_damage);
             }
-            let inside = pos.clamp_length_max(self.defs.finale.arena.radius - 20.0);
-            self.mark(inside, d.forecast_radius, at, d.forecast_damage);
         }
         self.events.push(Event::Charging);
     }
@@ -386,19 +521,31 @@ impl Finale {
             }
             return true;
         }
+        // One strike breaks one mask, however large it is.
+        let mut broken = false;
         for (owner, share) in best.into_iter().enumerate() {
             let mask = &mut self.serpent.masks[owner];
             if share == 0.0 || *mask <= 0.0 {
                 continue;
             }
             *mask -= damage * share;
-            if *mask <= 0.0 {
+            if *mask <= 0.0 && broken {
+                *mask = 1.0;
+            } else if *mask <= 0.0 {
                 *mask = 0.0;
+                broken = true;
                 self.break_mask(d, owner);
             }
         }
-        if self.serpent.masks == [0.0; 3] {
-            self.enter(Phase::Open, false);
+        // The first break sends it up the shaft, and the last one out of the top.
+        if broken {
+            // Those that are left close up, so there is a fight to be had above.
+            for m in self.serpent.masks.iter_mut().filter(|m| **m > 0.0) {
+                *m = m.max(d.mask * d.rally);
+            }
+        }
+        if broken && (self.place == Place::Floor || self.serpent.masks == [0.0; 3]) {
+            self.open_gate();
         }
         true
     }

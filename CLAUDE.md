@@ -9,12 +9,16 @@ the code.
 - **design.md is the design document.** It replaced the original on claude.ai,
   which is out of date. When a rule or number changes, update design.md too; its
   last section records what playtesting changed and why.
-- The user's playtesting notes outrank any document. Four rounds are in. They
+- The user's playtesting notes outrank any document. Six rounds are in. They
   call the core loop "pretty fun". Round three asked for harder, round four found
   that too hard for a first level: swamped by Darts. The peak number of Darts was
   fine, the build rate was not. Do not redesign ahead of their notes.
-- **The two final battles are standalone missions** on the title menu, untested by
-  the user so far. They are to move into the story mode later.
+- **The two final battles are standalone missions** on the title menu, to move into the
+  story mode later. Round five found them boring: the user dislikes long fights that
+  chip at a lot of health. So both sides now hit hard, and each battle climbs through
+  three places. Round six: they like Terra's first stage, but her second made them turn
+  round, so the shaft was rebuilt for both battles. They have not played that, the
+  serpent, or the crown.
 - Balance report, three pilots: "can_win" rushes and wins in about 2.5 minutes;
   "steadily" is the closest to a person, at about 8 minutes and 1 to 6 jets
   lost; "from_behind" ignores the targets for 8 minutes and loses 4 to 16.
@@ -59,7 +63,17 @@ the code.
   the tileset's layout, so reordering tiles breaks it.
 - **Final battles:** no fuel and an endless cannon are only for them. Touching a
   boss is harmless, because bombing means flying over it. Every big attack needs a
-  warning, and Terra's must stay slow.
+  warning. Terra herself must never hurry, though her attacks may. To make a boss
+  harder, raise its attack, not its health.
+- **Places in the final battles** (`finale/place.rs`): `Finale::outside` is the only test
+  of where the walls are. Use it, or `inside`, never a distance from the origin: only the
+  floor is centred there. In the shaft everything but the jet is carried up by `lift`, at
+  the jet's own pace (`rise`), so give new shots, marks and moves there that velocity
+  too. `Phase::Gate` keeps the old `place` until the jet is through.
+- **Nobody turns round in the shaft.** Every attack there comes from above, is dodged
+  sideways, and must not waste itself on the walls. `tests/finale.rs` fails if the
+  autopilot turns more than 90 degrees from straight up, or passes Terra.
+- **The Combine's three machines** must differ in outline and material, not just colour.
 - **Lines quote the rules**, such as the number of bays. When a rule changes,
   search `script.toml` for lines it makes wrong.
 - The Elder's collision line, die_05, is unused but kept in `script.toml`.
@@ -124,7 +138,7 @@ a hidden display, never on the user's desktop:
                                                   `-> mission.rs  sounds and mix
 
 - **The final battles run beside all this:** `finale/` in the library is their `World`
-  (`mod.rs` the jet, weapons and pods; `serpent.rs`; `terra.rs`, with the escape;
+  (`mod.rs` the jet, weapons and pods; `place.rs` the walls and gates; `serpent.rs`; `terra.rs`, with the escape;
   `talk.rs` who speaks; `pilot.rs` the autopilot), `duel.rs` their `mission.rs` and
   HUD, `arena.rs` their `view.rs`. `Jet::steer` in `world.rs` is the flight for both,
   and `fx.rs` the particles.

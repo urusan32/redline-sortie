@@ -266,53 +266,89 @@ Beats 5, 7 and 8 have no set time; the player decides when to attack.
 Two boss fights, each a standalone mission on the title menu for now. They will
 move into the story later. Numbers are in `data/finale.toml`.
 
-**The place.** A round arena, 1,800 units across, inside a launch tower. The
-Combine's battle platform is clamped to its floor.
+**The places.** Both battles climb the Stair, a launch tower, in three stages.
+Each stage should take a good player under a minute.
+
+| Place | Shape | Serpent | Terra |
+| --- | --- | --- | --- |
+| The floor | Round, 1,800 units across, with the Combine's battle platform clamped in the middle | Until the first mask breaks | Stage 1 |
+| The shaft | A corridor 480 wide with no top | The other two masks | Stage 2 |
+| The crown | Round, 1,240 across, open to the sky | All masks off | Stage 3 |
+
+- At the end of a stage a gate opens at the top of the map and the enemy leaves
+  through it. Nothing can hurt the player until they follow.
+- The bottom of the shaft rises at 150 units/s and is never more than 620 below the
+  jet. It is the platform in Terra's battle, and closing doors in the serpent's.
+  Touching it pushes the jet up and does no harm.
+- The shaft goes on until the stage is won.
+- **Nobody ever has to turn round in the shaft.** Everything in it is carried up at the
+  jet's own pace, so the enemy stays ahead and every attack comes from above. The way
+  out of each one is sideways, and a jet thrown about by the wind recovers nose up.
 
 **The jet** is an upgraded Kestrel or Bulwark. There is no pad in range, so the
 fuel tether is replaced for these missions only:
 
 - There is no fuel gauge. The afterburner has a 3 s charge that refills in 7 s.
 - The cannon never runs dry, so there is always something to do.
-- The wingman, Pryce, crosses the arena about every 11 s and drops a pod with 5
+- The wingman, Pryce, flies past about every 8 s and drops a pod with 5
   missiles, 4 bombs and some repairs. Fetching it means leaving a good position,
   which is the old supply decision made smaller. Stocks do not refill by
   themselves: waiting would then be the best tactic.
 - Bombs burst in the air on whatever is below, so a pass over the boss is the
   strongest attack and the most dangerous.
-- When the jet is lost, the current phase starts again. The serpent's masks mend
-  by 40%, and those already broken stay broken.
+- The player hits hard. A bomb takes about a seventh of a mask or a tenth of a
+  stage of Terra. The health bars show each hit as a white piece coming off.
+- When the jet is lost, the current phase starts again, and the enemy gets back only
+  part of what it lost: 25% of a full mask, or 35% of a stage of Terra. Masks already
+  broken stay broken.
 
 ### The Combine's machine
 
 Three machines join into one serpent, about 960 units long. Each section has a
 mask, a weapon, and a sense that it takes from the player for 6 s at a time.
 
-| Mask | Takes away | Weapon |
-| --- | --- | --- |
-| See No Evil | The lights, except near the jet | Rings of molten shot |
-| Hear No Evil | Radar and missile warning | Homing missiles |
-| Speak No Evil | Radio and missile lock | Strikes on where the jet is heading; any change of course beats them |
+| Machine | Mask | Looks like | Takes away | Weapon |
+| --- | --- | --- | --- | --- |
+| Crucible | See No Evil | A square red furnace, dripping sparks | The lights, except near the jet | Two rings of molten shot, one filling the gaps in the other |
+| Ledger | Hear No Evil | Round brass, like stacked coins, with a dish each side | Radar and missile warning | Four homing missiles |
+| Bellwether | Speak No Evil | A pale blade with curled horns and swept ribs | Radio and missile lock | Strikes on where the jet is heading, and on one likely way out |
 
-- It weaves after the player, then either rears up and lunges or coils round
-  them, firing inward. Both have a warning. Only the lunge bites: touching the
-  body is harmless, as with every other plane.
-- Hits on a mask count in full, and hits on its body for 35%.
-- Breaking a mask ends its power, uncovers the face and sheds five segments. With
+- It weaves after the player, then either lunges or coils round them, firing inward.
+  In the shaft it hunts from above in a figure of eight, and shakes shot down instead of
+  coiling. A lunge that goes past the jet comes straight back up one side. Its molten shot
+  falls in two rows, and homing missiles that have gone by do not come back. All have a
+  warning. Only the lunge bites: touching the body is harmless, as with every other
+  plane.
+- It aims a lunge at where the jet will be. In the shaft and the crown it lunges twice
+  in a row, the second time with less warning.
+- Hits on a mask count in full, and hits on its body for half.
+- Breaking a mask ends its power, uncovers the face and sheds five segments. The
+  masks that are left recover to at least 70%, and one strike breaks only one. With
   all three off, the whole machine shares one hull and fights faster.
 
 ### Terra
 
 1. **The clamps.** The player cuts five clamps, one at a time, while she talks.
-2. **Three stages.** Her attacks are slow, plainly marked and very damaging. She
-   takes 45% of a missile's damage and half of the cannon's.
+2. **Three stages.** She never hurries, but her attacks follow closely on each other.
+   All are plainly marked and very damaging. She takes half of a missile's damage and
+   60% of the cannon's.
 
 | Attack | Warning | How to avoid it |
 | --- | --- | --- |
 | Sunbeams, one more each stage | A line follows the jet, then holds still and blinks | Move once it holds |
 | Bloom, a burst all round her | A growing circle | Get outside it |
 | Wind, sweeping most of a circle | A pale wedge with arrows | Turn the way it turns, or get far away |
+| Walls of wind, in the shaft only, three in a row | A faint wall with its gap marked | Fly through the gap in each |
 | Falling light | Circles on the floor | Fly between them |
+
+   In the shaft these change to suit it, and there is no sweeping wind:
+
+   - Both sunbeams point down, one at the jet and one to the side with more room.
+   - The bloom comes down one side, level with the jet. The way out is the other side.
+     Her petals then fall in two rows, spaced evenly across the shaft.
+   - Falling light comes in four rows, each with one lane left open, next to the last.
+   - A jet on afterburner gains on her, but can never pass her. A bomb needs her that
+     close, and its blast throws her back up out of reach.
 
    The wind throws the jet out of control for 1.3 s. Hitting the wall then hurts.
 3. **The run.** Her body holds twelve grams of antimatter, about half a megaton.
@@ -412,9 +448,10 @@ It has been played on a Steam Deck, as a non-Steam game.
 
 **To tune next**
 
-- **The final battles.** Nobody has played them yet. An autopilot beats the serpent
-  in 3 to 4.5 minutes, losing 0 to 5 jets, and Terra in 4 to 5.5 minutes, losing 0
-  to 5. It aims perfectly but does not dodge ordinary shots.
+- **The final battles.** Rebuilt after their first playtest, and not played since. An
+  autopilot beats the serpent in 1.5 to 3 minutes, losing 0 to 5 jets, and Terra in 3 to
+  4, losing 0 to 4. Terra's time includes about 50 s of clamps. It aims perfectly but
+  does not dodge ordinary shots.
 
 - **Difficulty.** An autopilot taking one primary target every 45 s wins in about
   8 minutes and loses 1 to 6 jets. It never dodges, so a person may do better.
@@ -468,3 +505,7 @@ Rust with macroquad.
 | Bombed ground | Scorch marks | Craters by tile; bridges collapse | Bombing should damage the ground |
 | Cannon against bays and the mast | Half damage | A fifth | Keeps bombs the right tool |
 | Mules | One per bay every 60 s, from 5:00 | Growing waves from 2:00 | Earlier, without constant defending |
+| Final battles | One large arena; each boss worn down over 2 to 4 minutes | Three places up the tower; both sides hit about twice as hard, with less warning | Long battles against a lot of health were boring |
+| The shaft | The attacks of the round arena, which the jet had to turn back from | Everything stays above the jet; attacks fill the shaft, with a way out to the side | Turning round broke the flow, and most shots hit the walls |
+| Walls of wind | Gaps 128 wide, a new one every 1.05 s | 144 wide, every 1.35 s, slower, and never far from the last | Hard to dodge |
+| The Combine's machines | One shape in three colours | Three shapes and materials | Could not be told apart |

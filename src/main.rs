@@ -29,7 +29,7 @@ use std::sync::Arc;
 use story::{After, Aftermath, Briefing, Debrief, Failure, Hangar, Next};
 
 const MENU: [&str; 6] =
-    ["Start mission", "Final battle: the Combine", "Final battle: Terra", "Settings", "Controls", "Quit"];
+    ["Start mission", "Final battle: The Combine", "Final battle: Terra", "Settings", "Controls", "Quit"];
 const PAUSE: [&str; 5] = ["Resume", "Restart mission", "Settings", "Controls", "Quit to menu"];
 
 enum Scene {

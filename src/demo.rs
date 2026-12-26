@@ -103,7 +103,7 @@ pub async fn battle(mut app: App, camera: &Camera2D, canvas: &RenderTarget, dir:
             app.update(&c, DT);
             busy |= matches!(&app.scene, Scene::Duel(d) if d.fight.events.iter().any(|e| matches!(e,
                 Event::Phase(_) | Event::Denied(_) | Event::MaskBroken { .. } | Event::Lunged { .. }
-                | Event::LanceFired | Event::Bloomed { .. } | Event::Caught | Event::PlayerDown { .. })));
+                | Event::LanceFired | Event::Raked | Event::GaleRose | Event::Bloomed { .. } | Event::Caught | Event::PlayerDown { .. })));
         }
         set_camera(camera);
         app.draw();

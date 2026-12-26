@@ -24,6 +24,8 @@ struct Game {
     finale: Option<Finale>,
     /// Segments the machine started with, or whether a round was fired last.
     before: usize,
+    /// How high the jet was.
+    height: f32,
 }
 
 impl std::fmt::Debug for Game {
@@ -35,7 +37,16 @@ impl std::fmt::Debug for Game {
 impl Game {
     fn new() -> Self {
         let w = World::new(Arc::new(Defs::load()), Arc::new(Level::load()), JetKind::Kestrel, 1);
-        Self { w, seen: vec![], fell_at: Vec2::ZERO, strayed: false, bombed: Vec2::ZERO, finale: None, before: 0 }
+        Self {
+            w,
+            seen: vec![],
+            fell_at: Vec2::ZERO,
+            strayed: false,
+            bombed: Vec2::ZERO,
+            finale: None,
+            before: 0,
+            height: 0.0,
+        }
     }
 
     fn board(&mut self, name: &str) {
@@ -703,6 +714,215 @@ fn mask_at(g: &mut Game, name: String, percent: f32) {
     assert!((share * 100.0 - percent).abs() < 1.0, "{share}");
 }
 
+#[when("a strike hits all three masks at their last")]
+fn strikes_all(g: &mut Game) {
+    let f = g.f();
+    f.serpent.masks = [1.0; 3];
+    let at = f.jet.pos + vec2(0.0, -300.0);
+    f.serpent.segs.iter_mut().filter(|s| s.face).for_each(|s| s.pos = at);
+    // It lands before the segments settle back into line.
+    f.jet.state = JetState::Down { timer: 1.0 };
+    g.bomb_at(at);
+}
+
+#[when("the jet follows through the gate")]
+fn follows(g: &mut Game) {
+    assert_eq!(g.f().phase, Phase::Gate);
+    for _ in 0..(20.0 / DT) as usize {
+        let Some(exit) = g.f().exit() else { return };
+        let j = &mut g.f().jet;
+        j.heading = angle_of(exit - j.pos);
+        g.pass(DT, Input { throttle: 1.0, ..Default::default() });
+    }
+    panic!("the gate leads nowhere");
+}
+
+#[then(regex = r#"^the battle is in the "(\w+)"$"#)]
+fn place_is(g: &mut Game, name: String) {
+    assert_eq!(format!("{:?}", g.f().place), name);
+}
+
+#[given("Terra in her second stage")]
+fn second_stage(g: &mut Game) {
+    first_stage(g);
+    g.f().terra.hull = 1.0;
+    let at = g.f().terra.pos;
+    g.bomb_at(at);
+    follows(g);
+    assert_eq!(g.f().phase, Phase::Fight(1));
+}
+
+#[when(regex = r"^the jet flies down for (\d+) seconds$")]
+fn flies_down(g: &mut Game, seconds: f32) {
+    g.height = g.f().jet.pos.y;
+    let full = g.f().jet_def.hull;
+    for _ in 0..(seconds / DT) as usize {
+        let f = g.f();
+        // Out of her way, so that only the platform is tested.
+        f.terra.act = Act::Drift { time: 0.0 };
+        f.jet.heading = std::f32::consts::FRAC_PI_2;
+        (f.jet.shield, f.jet.hull) = (0.0, full);
+        f.step(Input::default());
+        assert!(!f.events.iter().any(|e| matches!(e, Beat::PlayerHit { .. })));
+    }
+}
+
+#[then("the jet is higher than it was")]
+fn higher(g: &mut Game) {
+    let (now, before) = (g.f().jet.pos.y, g.height);
+    assert!(now < before, "{now} from {before}");
+}
+
+#[when(regex = r"^the jet loiters for (\d+) seconds$")]
+fn loiters(g: &mut Game, seconds: f32) {
+    g.f().jet.hull = g.f().jet_def.hull;
+    for _ in 0..(seconds / DT) as usize {
+        g.f().jet.shield = 0.0;
+        g.f().step(Input { turn: 1.0, ..Default::default() });
+    }
+}
+
+#[then("the jet is unharmed")]
+fn unharmed(g: &mut Game) {
+    assert_eq!(g.f().hull_frac(), 1.0);
+}
+
+#[when(regex = r"^a wall of wind reaches a jet (in|outside) its gap$")]
+fn wall_of_wind(g: &mut Game, side: String) {
+    let time = g.w.defs.finale.terra.gust_charge;
+    let f = g.f();
+    f.terra.act = Act::Gust { time, gaps: [120.0; 3], caught: 0 };
+    f.tumble = 0.0;
+    f.jet.shield = 0.0;
+    f.jet.heading = -std::f32::consts::FRAC_PI_2;
+    f.jet.pos = vec2(if side == "in" { 120.0 } else { -120.0 }, f.terra.pos.y + 150.0);
+    for _ in 0..30 {
+        f.step(Input::default());
+    }
+}
+
+#[when(regex = r"^the jet burns straight up for (\d+) seconds$")]
+fn burns_up(g: &mut Game, seconds: f32) {
+    for _ in 0..(seconds / DT) as usize {
+        let f = g.f();
+        (f.jet.heading, f.jet.shield) = (-std::f32::consts::FRAC_PI_2, 1.0);
+        f.boost = 1.0;
+        f.step(Input { burner: true, throttle: 1.0, ..Default::default() });
+        assert!(f.terra.pos.y < f.jet.pos.y - 100.0);
+    }
+}
+
+#[then("she is still ahead of it")]
+fn still_ahead(g: &mut Game) {
+    assert!(g.f().terra.pos.y < g.f().jet.pos.y);
+}
+
+/// Starts one of Terra's attacks and flies straight up at `x` until it is over.
+fn attack_at(g: &mut Game, x: f32, act: Act) {
+    let f = g.f();
+    f.terra.act = act;
+    f.jet.hull = f.jet_def.hull;
+    for _ in 0..(1.4 / DT) as usize {
+        let f = g.f();
+        (f.jet.pos.x, f.jet.heading, f.jet.shield) = (x, -std::f32::consts::FRAC_PI_2, 0.0);
+        f.step(Input::default());
+        if f.events.iter().any(|e| matches!(e, Beat::Bloomed { .. })) {
+            return;
+        }
+    }
+}
+
+#[when(regex = r"^she blooms at a jet that stays (on its side|on the other side)$")]
+fn blooms(g: &mut Game, side: String) {
+    let c = g.w.defs.finale.climb.bloom_side;
+    g.f().terra.bloom.x = c;
+    attack_at(g, if side == "on its side" { c } else { -c }, Act::Bloom { time: 0.0 });
+}
+
+#[then("the jet is harmed")]
+fn harmed(g: &mut Game) {
+    assert!(g.f().hull_frac() < 1.0);
+}
+
+#[when("a row of petals comes down the shaft")]
+fn petals(g: &mut Game) {
+    g.f().bullets.clear();
+    g.f().terra.bloom.x = 120.0;
+    attack_at(g, -120.0, Act::Bloom { time: 0.0 });
+}
+
+#[when("the falling light comes down the shaft")]
+fn falling_light(g: &mut Game) {
+    // Her fourth attack from here, so wait for it.
+    for _ in 0..(30.0 / DT) as usize {
+        let f = g.f();
+        (f.jet.shield, f.jet.heading) = (1.0, -std::f32::consts::FRAC_PI_2);
+        f.step(Input::default());
+        if matches!(f.terra.act, Act::Stars { .. }) {
+            return;
+        }
+    }
+    panic!("the light never fell");
+}
+
+#[then("none of it is lost against the walls")]
+fn none_lost(g: &mut Game) {
+    let half = g.w.defs.finale.climb.half_width;
+    let f = g.f();
+    assert!(!f.bullets.is_empty() || !f.marks.is_empty());
+    for b in f.bullets.iter().filter(|b| b.cause.is_some()) {
+        let time = (f.jet.pos.y - b.pos.y) / (b.vel.y + f.rise);
+        assert!(time > 0.0 && (b.pos.x + b.vel.x * time).abs() < half, "{b:?}");
+    }
+    assert!(f.marks.iter().all(|m| m.pos.x.abs() + m.radius <= half + 1.0));
+}
+
+#[then("every row has one lane open, next to the last")]
+fn lane_open(g: &mut Game) {
+    let c = g.w.defs.finale.climb.clone();
+    let lanes = (c.half_width / g.w.defs.finale.terra.star_radius) as usize;
+    let wide = c.half_width * 2.0 / lanes as f32;
+    let marks = &g.f().marks;
+    assert_eq!(marks.len(), c.rain_rows * (lanes - 1));
+    let open: Vec<usize> = marks
+        .chunks(lanes - 1)
+        .map(|row| {
+            let taken: Vec<usize> = row.iter().map(|m| ((m.pos.x + c.half_width) / wide) as usize).collect();
+            (0..lanes).find(|l| !taken.contains(l)).expect("an open lane")
+        })
+        .collect();
+    assert!(open.windows(2).all(|w| w[0].abs_diff(w[1]) == 1), "{open:?}");
+}
+
+#[when("the jet recovers")]
+fn recovers(g: &mut Game) {
+    while g.f().tumble > 0.0 {
+        g.f().step(Input::default());
+    }
+}
+
+#[then("the jet points up the shaft")]
+fn points_up(g: &mut Game) {
+    let off = angle_diff(-std::f32::consts::FRAC_PI_2, g.f().jet.heading);
+    assert!(off.abs() < 0.3, "{off}");
+}
+
+#[then(regex = r"^the jet (keeps|loses) control$")]
+fn control(g: &mut Game, what: String) {
+    assert_eq!(g.f().tumble > 0.0, what == "loses");
+}
+
+#[given("she has half of the stage left")]
+fn half_left(g: &mut Game) {
+    g.f().terra.hull = g.w.defs.finale.terra.hull[1] * 0.5;
+}
+
+#[then(regex = r"^she has (\d+) percent of the stage left$")]
+fn stage_left(g: &mut Game, percent: f32) {
+    let share = g.f().terra.hull / g.w.defs.finale.terra.hull[1];
+    assert!((share * 100.0 - percent).abs() < 1.0, "{share}");
+}
+
 #[when("the jet is lost and comes back")]
 fn lost_and_back(g: &mut Game) {
     g.f().jet.state = JetState::Down { timer: 0.1 };
@@ -814,7 +1034,7 @@ fn missile_hits(g: &mut Game) {
 
 #[then(regex = r"^she has lost less than (\d+) percent of the stage$")]
 fn barely_marked(g: &mut Game, percent: f32) {
-    let lost = 1.0 - g.f().terra.hull / g.w.defs.finale.terra.hull;
+    let lost = 1.0 - g.f().terra.hull / g.w.defs.finale.terra.hull[0];
     assert!(lost > 0.0 && lost * 100.0 < percent, "{lost}");
 }
 
@@ -840,6 +1060,9 @@ fn out_of_control(g: &mut Game) {
 fn the_run(g: &mut Game) {
     first_stage(g);
     while g.f().phase != Phase::Escape {
+        if g.f().phase == Phase::Gate {
+            follows(g);
+        }
         g.f().terra.hull = 1.0;
         let at = g.f().terra.pos;
         g.bomb_at(at);

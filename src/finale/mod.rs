@@ -1,12 +1,14 @@
 //! The two final battles. Like [`crate::world::World`], a [`Finale`] is a pure
 //! function of its seed and its inputs. It shares the jet's flight with it, but
-//! has its own round arena, and no pads, fuel or map.
+//! has its own places, and no pads, fuel or map.
 
 pub mod pilot;
+pub mod place;
 mod serpent;
 pub mod talk;
 mod terra;
 
+pub use place::Place;
 pub use serpent::{Move, SENSES, Seg, Sense, Serpent};
 pub use terra::{Act, Clamp, Debris, Escape, Terra};
 
@@ -30,15 +32,18 @@ pub enum Foe {
 /// Losing the jet starts the current phase again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
+    /// The way on is open, and the enemy has gone through it.
+    Gate,
     // The serpent.
     Join,
+    /// On the floor until the first mask breaks, then up the shaft.
     Masks,
     Open,
     Dying,
     // Terra.
     Clamps,
     Arrival,
-    /// Her three stages, from 0.
+    /// Her three stages, from 0, each in its own [`Place`].
     Fight(usize),
     Breach,
     Escape,
@@ -103,6 +108,10 @@ pub enum Event {
         pos: Vec2,
         radius: f32,
     },
+    /// A bomb or missile that found the enemy.
+    Struck {
+        pos: Vec2,
+    },
     // The serpent.
     Reared {
         pos: Vec2,
@@ -111,6 +120,8 @@ pub enum Event {
         pos: Vec2,
     },
     Coiled,
+    /// It shakes shot out of its whole length.
+    Raked,
     Denied(Sense),
     DenialOver,
     MaskBroken {
@@ -148,6 +159,14 @@ pub struct Mark {
     pub fuse: f32,
     pub total: f32,
     damage: f32,
+    /// How fast it comes down the shaft towards the jet. Others stay where they are.
+    fall: Option<f32>,
+}
+
+impl Mark {
+    pub fn vel(&self, f: &Finale) -> Vec2 {
+        self.fall.map_or(Vec2::ZERO, |fall| f.lift() + vec2(0.0, fall))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -174,11 +193,19 @@ pub struct Finale {
     pub clock: f32,
     pub phase: Phase,
     pub phase_time: f32,
+    pub place: Place,
+    /// The bottom of the shaft, and how fast the fight in it is climbing.
+    pub base: f32,
+    pub rise: f32,
+    /// The middle of the crown.
+    pub crown: f32,
     pub jet: Jet,
     /// Afterburner left, 0 to 1.
     pub boost: f32,
     /// Seconds left of being thrown about by the wind.
     pub tumble: f32,
+    /// How fast it spins meanwhile.
+    spin: f32,
     pub bullets: Vec<Bullet>,
     pub missiles: Vec<Missile>,
     pub seekers: Vec<Missile>,
@@ -210,8 +237,13 @@ impl Finale {
             clock: 0.0,
             phase: Phase::Join,
             phase_time: 0.0,
+            place: Place::Floor,
+            base: 0.0,
+            rise: 0.0,
+            crown: 0.0,
             boost: 1.0,
             tumble: 0.0,
+            spin: 0.0,
             bullets: vec![],
             missiles: vec![],
             seekers: vec![],
@@ -220,7 +252,7 @@ impl Finale {
             pods: vec![],
             wing: None,
             lock: None,
-            serpent: Serpent::new(&defs.finale.serpent),
+            serpent: Serpent::new(&defs.finale.serpent, vec2(0.0, -260.0)),
             terra: Terra::new(&defs.finale.terra),
             clamps: Clamp::ring(&defs.finale.terra),
             escape: Escape::default(),
@@ -260,6 +292,7 @@ impl Finale {
         self.phase == Phase::Masks && self.serpent.denial.is_some_and(|d| d.0 == sense)
     }
 
+    /// Where a bomb would burst, seen from the jet as it flies on.
     pub fn bomb_sight(&self) -> Vec2 {
         let b = &self.defs.weapons.bomb;
         self.jet.pos + self.jet.vel * b.carry * b.fall_time
@@ -280,25 +313,23 @@ impl Finale {
         }
     }
 
-    /// Puts a fresh jet at the start of the arena or of the escape.
+    /// Puts a fresh jet at the start of this place or of the escape.
     fn launch(&mut self) {
         let throttle = self.jet.throttle;
-        let (pos, heading) = if self.phase == Phase::Escape {
-            (Vec2::ZERO, 0.0)
-        } else {
-            (vec2(0.0, self.defs.finale.arena.radius * 0.6), -PI / 2.0)
-        };
+        let (pos, heading) = if self.phase == Phase::Escape { (Vec2::ZERO, 0.0) } else { (self.starts().0, -PI / 2.0) };
         self.jet = Jet::new(&self.jet_def, pos, JetState::Flying);
         self.jet.heading = heading;
         self.jet.throttle = throttle.max(1.0);
         self.jet.vel = heading_vec(heading) * self.jet_def.cruise;
         self.jet.shield = self.defs.jets.flight.spawn_shield;
+        self.rise = self.jet_def.cruise;
         (self.boost, self.tumble, self.lock) = (1.0, 0.0, None);
     }
 
     /// Starts a phase, or starts it `again` after a loss.
     fn enter(&mut self, phase: Phase, again: bool) {
         let defs = self.defs.clone();
+        let through = self.gate_open();
         (self.phase, self.phase_time) = (phase, 0.0);
         self.bullets.clear();
         self.seekers.clear();
@@ -306,10 +337,11 @@ impl Finale {
         self.missiles.clear();
         self.bombs.clear();
         self.lock = None;
-        self.pod_timer = defs.finale.pods.every * 0.4;
+        self.pod_timer = defs.finale.pods.every * 0.3;
+        let meet = self.starts().1;
         match phase {
-            Phase::Masks | Phase::Open => self.serpent.ready(&defs.finale.serpent, phase, again),
-            Phase::Fight(stage) => self.terra.ready(&defs.finale.terra, stage),
+            Phase::Masks | Phase::Open => self.serpent.ready(&defs.finale.serpent, phase, again.then_some(meet)),
+            Phase::Fight(stage) => self.terra.ready(&defs.finale.terra, stage, again.then_some(meet)),
             Phase::Escape => {
                 self.pods.clear();
                 self.wing = None;
@@ -322,8 +354,10 @@ impl Finale {
             self.launch();
             self.events.push(Event::Respawned);
         } else {
-            // A breather for getting this far.
-            self.jet.hull = (self.jet.hull + self.jet_def.hull * 0.3).min(self.jet_def.hull);
+            // A breather for getting this far, though not twice for one gate.
+            if !through {
+                self.jet.hull = (self.jet.hull + self.jet_def.hull * 0.3).min(self.jet_def.hull);
+            }
             self.events.push(Event::Phase(phase));
         }
     }
@@ -336,6 +370,7 @@ impl Finale {
         if self.phase != Phase::Clear {
             self.clock += DT;
         }
+        self.step_climb(&defs.finale.climb);
         self.step_jet(&defs, input);
         self.step_weapons(&defs, input);
         match self.foe {
@@ -377,7 +412,7 @@ impl Finale {
             self.tumble -= DT;
             let j = &mut self.jet;
             j.burner = false;
-            j.turn_vel = 9.0;
+            j.turn_vel = self.spin;
             j.heading = (j.heading + j.turn_vel * DT).rem_euclid(TAU);
             j.vel *= 1.0 - 0.5 * DT;
             j.pos += j.vel * DT;
@@ -390,21 +425,22 @@ impl Finale {
     fn wall(&mut self, defs: &Defs) {
         let hit = if self.phase == Phase::Escape || self.clear_of_blast() {
             let half = Escape::half_width(&defs.finale.escape, self.jet.pos.x) - INSET;
-            let j = &mut self.jet;
-            if j.pos.y.abs() <= half {
-                return;
-            }
-            Vec2::new(0.0, j.pos.y.signum()) * half + vec2(j.pos.x, 0.0) - j.pos
+            let y = self.jet.pos.y;
+            vec2(0.0, y.clamp(-half, half) - y)
         } else {
-            let (r, edge) = (self.jet.pos.length(), defs.finale.arena.radius - INSET);
-            if r <= edge {
-                return;
-            }
-            self.jet.pos / r * edge - self.jet.pos
+            self.outside(self.jet.pos, INSET).unwrap_or(Vec2::ZERO)
         };
+        if hit == Vec2::ZERO {
+            return;
+        }
         // `hit` points inward, by as much as the jet is outside.
         let (n, j) = (hit.normalize_or_zero(), &mut self.jet);
-        j.pos += hit * 2.0;
+        j.pos += hit;
+        if j.vel.dot(n) >= 0.0 {
+            // Already on its way back in: the bottom of the shaft is only pushing.
+            return;
+        }
+        j.pos += hit;
         let mut nose = heading_vec(j.heading);
         for v in [&mut j.vel, &mut nose] {
             let out = v.dot(n).min(0.0);
@@ -414,8 +450,20 @@ impl Finale {
         let pos = j.pos;
         self.events.push(Event::Bounced { pos });
         if self.tumble > 0.0 {
-            self.tumble = self.tumble.min(0.4);
+            self.spin_out(self.tumble.min(0.4));
             self.hurt(defs.finale.terra.wall_damage);
+        }
+    }
+
+    /// Out of control for `time`. In the shaft the jet comes out of it nose up.
+    fn spin_out(&mut self, time: f32) {
+        self.tumble = time;
+        self.spin = 9.0;
+        if self.place == Place::Shaft {
+            let left = (-PI / 2.0 - self.jet.heading).rem_euclid(TAU);
+            // Close to a full turn, rather than a twitch.
+            let left = if left < 1.5 && time > 0.4 { left + TAU } else { left };
+            self.spin = left / time.max(DT);
         }
     }
 
@@ -456,7 +504,7 @@ impl Finale {
             return;
         }
         self.update_lock(defs);
-        let nose = heading_vec(self.jet.heading);
+        let (nose, lift) = (heading_vec(self.jet.heading), self.lift());
 
         if input.fire && self.jet.gun_cd <= 0.0 {
             self.rounds += 1;
@@ -465,7 +513,7 @@ impl Finale {
             let a = self.jet.heading + self.rng.signed() * w.cannon.spread.to_radians();
             self.bullets.push(Bullet {
                 pos: self.jet.pos + nose * 14.0 + nose.perp() * side,
-                vel: heading_vec(a) * w.cannon.speed,
+                vel: heading_vec(a) * w.cannon.speed + lift,
                 life: w.cannon.life,
                 damage: w.cannon.damage * u.cannon,
                 cause: None,
@@ -498,7 +546,7 @@ impl Finale {
                 self.jet.bomb_cd = w.bomb.cooldown;
                 self.bombs.push(Bomb {
                     pos: self.jet.pos,
-                    vel: self.jet.vel * w.bomb.carry,
+                    vel: self.jet.vel * w.bomb.carry + lift,
                     timer: w.bomb.fall_time,
                     hostile: false,
                 });
@@ -536,31 +584,53 @@ impl Finale {
 
     /// Damages whatever is within `reach` of a point. True if it hit anything.
     fn strike(&mut self, pos: Vec2, reach: f32, damage: f32, weapon: Weapon) -> bool {
-        match self.phase {
+        let hit = match self.phase {
             Phase::Masks | Phase::Open => self.strike_serpent(pos, reach, damage),
             Phase::Clamps => self.strike_clamps(pos, reach, damage),
             Phase::Fight(_) => self.strike_terra(pos, reach, damage, weapon),
             Phase::Escape => self.strike_debris(pos, reach, damage),
             _ => false,
+        };
+        if hit && weapon != Weapon::Cannon {
+            self.events.push(Event::Struck { pos });
         }
+        hit
     }
 
     // --- things in the air ---------------------------------------------------
 
     fn enemy_shot(&mut self, pos: Vec2, angle: f32, speed: f32, damage: f32) {
         let life = 900.0 / speed;
-        let vel = heading_vec(angle) * speed;
+        let vel = heading_vec(angle) * speed + self.lift();
         self.bullets.push(Bullet { pos, vel, life, damage, cause: Some(Cause::Gunfire) });
     }
 
+    /// Two rows of shot down the shaft, evenly spaced across it where they meet
+    /// the jet. The second fills the gaps in the first.
+    fn curtain(&mut self, from: Vec2, damage: f32) {
+        let c = &self.defs.finale.climb;
+        let (n, time, half) = (c.curtain, c.curtain_time, c.half_width - 15.0);
+        let down = (self.jet.pos.y - from.y).max(c.closest);
+        for row in 0..2 {
+            let time = time * (1.0 + 0.45 * row as f32);
+            for i in 0..n - row {
+                let x = half * (2.0 * (i as f32 + 0.5 + 0.5 * row as f32) / n as f32 - 1.0);
+                let vel = vec2(x - from.x, down) / time + self.lift();
+                self.bullets.push(Bullet { pos: from, vel, life: 4.0, damage, cause: Some(Cause::Gunfire) });
+            }
+        }
+    }
+
     fn mark(&mut self, pos: Vec2, radius: f32, fuse: f32, damage: f32) {
-        self.marks.push(Mark { pos, radius, fuse, total: fuse, damage });
+        let pos = self.inside(pos, 20.0);
+        self.marks.push(Mark { pos, radius, fuse, total: fuse, damage, fall: None });
     }
 
     fn step_marks(&mut self) {
         let mut marks = std::mem::take(&mut self.marks);
         marks.retain_mut(|m| {
             m.fuse -= DT;
+            m.pos += m.vel(self) * DT;
             if m.fuse > 0.0 {
                 return true;
             }
@@ -580,7 +650,8 @@ impl Finale {
         bullets.retain_mut(|b| {
             b.pos += b.vel * DT;
             b.life -= DT;
-            if b.life <= 0.0 {
+            let walled = self.phase != Phase::Escape && self.outside(b.pos, 0.0).is_some();
+            if b.life <= 0.0 || walled {
                 return false;
             }
             if b.cause.is_some() {
@@ -616,7 +687,7 @@ impl Finale {
             if let Some(t) = target {
                 s.heading = turn_towards(s.heading, angle_of(t - s.pos), m.turn_rate.to_radians() * DT);
             }
-            s.vel = heading_vec(s.heading) * m.speed;
+            s.vel = heading_vec(s.heading) * m.speed + self.lift();
             s.pos += s.vel * DT;
             if target.is_some_and(|t| t.distance(s.pos) < 22.0) {
                 self.strike(s.pos, 4.0, m.damage * defs.finale.jet.missile, Weapon::Missile);
@@ -635,20 +706,23 @@ impl Finale {
         let mut seekers = std::mem::take(&mut self.seekers);
         seekers.retain_mut(|s| {
             s.life -= DT;
-            if self.flying() {
+            // In the shaft, one that has gone by does not come back from behind.
+            let gone = self.place == Place::Shaft && s.pos.y > self.jet.pos.y;
+            if self.flying() && !gone {
                 let want = angle_of(self.jet.pos - s.pos);
                 s.heading = turn_towards(s.heading, want, d.seeker_turn.to_radians() * DT);
             }
-            s.vel = heading_vec(s.heading) * d.seeker_speed;
+            s.vel = heading_vec(s.heading) * d.seeker_speed + self.lift();
             s.pos += s.vel * DT;
             let hit = self.near_player(s.pos, defs.jets.flight.radius + 5.0);
             if hit {
                 self.hurt(d.seeker_damage);
             }
-            if hit || s.life <= 0.0 {
+            let spent = s.life <= 0.0 || (gone && self.outside(s.pos, 0.0).is_some());
+            if hit || spent {
                 self.events.push(Event::SeekerBurst { pos: s.pos });
             }
-            !hit && s.life > 0.0
+            !hit && !spent
         });
         self.seekers = seekers;
     }
@@ -673,7 +747,7 @@ impl Finale {
     // --- supplies ------------------------------------------------------------
 
     fn step_pods(&mut self, defs: &Defs) {
-        let (p, wall) = (&defs.finale.pods, defs.finale.arena.radius);
+        let p = &defs.finale.pods;
         if self.phase == Phase::Escape || self.clear_of_blast() {
             // He leads the way out, just ahead.
             let ahead = vec2(self.jet.pos.x + 175.0, (self.clock * 1.3).sin() * 70.0);
@@ -687,27 +761,43 @@ impl Finale {
             self.pod_timer -= DT;
             if self.pod_timer <= 0.0 {
                 self.pod_timer = p.every;
-                let from = heading_vec(self.rng.unit() * TAU) * (wall + 40.0);
-                let near = vec2(self.rng.signed(), self.rng.signed()) * 190.0;
-                let at = (self.jet.pos + near).clamp_length_max(wall * 0.8);
+                let jet = self.jet.pos;
+                let (from, at) = if self.place == Place::Shaft {
+                    // Past the jet from below, to leave it up ahead.
+                    let half = defs.finale.climb.half_width - 50.0;
+                    let at = vec2(self.rng.signed() * half, jet.y - 230.0 - self.rng.unit() * 90.0);
+                    (vec2(self.rng.signed() * half, self.base + 60.0), at)
+                } else {
+                    let (c, r) = self.round();
+                    let near = vec2(self.rng.signed(), self.rng.signed()) * 190.0;
+                    let at = c + (jet + near - c).clamp_length_max(r * 0.8);
+                    (c + heading_vec(self.rng.unit() * TAU) * (r + 40.0), at)
+                };
                 self.wing = Some(Wing { pos: from, heading: angle_of(at - from), drop_at: Some(at) });
             }
         }
+        let (lift, jet) = (self.lift(), self.jet.pos);
         if let Some(w) = &mut self.wing {
-            w.pos += heading_vec(w.heading) * p.speed * DT;
+            w.pos += (heading_vec(w.heading) * p.speed + lift) * DT;
+            w.drop_at = w.drop_at.map(|at| at + lift * DT);
             if let Some(at) = w.drop_at.filter(|at| (*at - w.pos).dot(heading_vec(w.heading)) <= 0.0) {
                 w.drop_at = None;
                 self.pods.push(Pod { pos: at, life: p.life });
                 self.events.push(Event::PodDropped { pos: at });
             }
-            if w.drop_at.is_none() && w.pos.length() > wall + 60.0 {
+            if w.drop_at.is_none() && w.pos.distance(jet) > 700.0 {
                 self.wing = None;
             }
         }
         let (flying, at) = (self.flying(), self.jet.pos);
+        let base = if self.place == Place::Shaft { self.base } else { f32::INFINITY };
         let (d, j, events) = (&self.jet_def, &mut self.jet, &mut self.events);
         self.pods.retain_mut(|pod| {
             pod.life -= DT;
+            // It comes down slowly past the jet, with time to line up on it.
+            if base.is_finite() {
+                pod.pos += (lift + vec2(0.0, defs.finale.climb.pod_fall)) * DT;
+            }
             let taken = flying && pod.pos.distance(at) < p.reach;
             if taken {
                 j.missiles = (j.missiles + p.missiles).min(d.missiles);
@@ -715,7 +805,7 @@ impl Finale {
                 j.hull = (j.hull + p.hull * d.hull).min(d.hull);
                 events.push(Event::PodTaken { pos: pod.pos });
             }
-            !taken && pod.life > 0.0
+            !taken && pod.life > 0.0 && pod.pos.y < base
         });
     }
 }

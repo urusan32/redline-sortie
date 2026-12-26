@@ -8,7 +8,7 @@ use crate::input::Controls;
 use macroquad::prelude::*;
 use redline_sortie::{
     data::{Defs, JetKind, Voice},
-    finale::{Act, Event, Finale, Foe, Phase, Sense, talk::Talk},
+    finale::{Act, Event, Finale, Foe, Phase, Place, Sense, place::chord, talk::Talk},
     world::{DT, Input, JetState, heading_vec},
 };
 use std::sync::Arc;
@@ -25,6 +25,8 @@ pub struct Duel {
     whine: bool,
     pods_taken: u32,
     bombed: bool,
+    /// The health bars, a moment behind, so each hit shows as a piece taken off.
+    recent: [f32; 3],
 }
 
 impl Duel {
@@ -45,6 +47,7 @@ impl Duel {
             whine: false,
             pods_taken: 0,
             bombed: false,
+            recent: [1.0; 3],
         }
     }
 
@@ -70,7 +73,27 @@ impl Duel {
                 self.sound(self.fight.events[i], audio);
             }
         }
+        let health = self.health();
+        for (shown, now) in self.recent.iter_mut().zip(health) {
+            *shown = (*shown - dt * 0.28).max(now);
+        }
         self.mix(dt, audio);
+    }
+
+    /// What is left of the enemy, bar by bar.
+    fn health(&self) -> [f32; 3] {
+        let (f, d) = (&self.fight, &self.fight.defs.finale);
+        match f.phase {
+            Phase::Masks => f.serpent.masks.map(|m| m / d.serpent.mask),
+            Phase::Open => [f.serpent.hull / d.serpent.body, 0.0, 0.0],
+            Phase::Fight(stage) => std::array::from_fn(|i| match i {
+                i if i + stage > 2 => 0.0,
+                i if i + stage == 2 => f.terra.hull / d.terra.hull[stage],
+                _ => 1.0,
+            }),
+            // Full again by the time the next bars are shown.
+            _ => self.recent.map(|r| r.max(0.0)),
+        }
     }
 
     fn sound(&mut self, e: Event, audio: &mut Audio) {
@@ -99,7 +122,7 @@ impl Duel {
             Event::SeekerFired { pos } => audio.play_at("missile", pos, ear, 0.7),
             Event::SeekerBurst { pos } => audio.play_at("explosion", pos, ear, 1.4),
             Event::MarkBurst { pos, .. } => audio.play_at("explosion", pos, ear, 0.8),
-            Event::Reared { .. } | Event::Coiled => {
+            Event::Reared { .. } | Event::Coiled | Event::Raked => {
                 audio.play("roar");
                 audio.duck(1.2);
             }
@@ -122,6 +145,9 @@ impl Duel {
             Event::GaleRose => audio.play("gale"),
             Event::Caught => audio.play_with("gale", 2.0, 0.0, 1.6),
             Event::DebrisBroken { pos } => audio.play_at("explosion", pos, ear, 1.3),
+            // Bombing works differently in the shaft, so its hint shows again.
+            Event::Phase(Phase::Fight(1)) => self.bombed = false,
+            Event::Phase(Phase::Gate) => audio.play("site_destroyed"),
             Event::Phase(Phase::Escape) => audio.play("antimatter"),
             Event::Phase(Phase::Clear) => match self.fight.foe {
                 Foe::Serpent => audio.play("victory"),
@@ -184,6 +210,7 @@ impl Duel {
             Phase::Fight(1) => (0.0, 0.8, 0.75, 0.0),
             Phase::Escape => (0.0, 0.5, 0.8, 0.5),
             Phase::Open | Phase::Fight(_) => (0.0, 0.8, 0.8, 0.3),
+            Phase::Gate => (0.0, 0.8, 0.3, 0.3),
         };
         for (id, level) in [(Loop::Calm, calm), (Loop::Main, main), (Loop::Combat, combat), (Loop::Alarm, alarm)] {
             audio.bed(id, level * muffled, 0.5);
@@ -232,10 +259,13 @@ impl Duel {
     fn draw_foe(&self, art: &Art) {
         let f = &self.fight;
         let d = &f.defs.finale;
-        let bar = |x: f32, wide: f32, full: f32, c: Color| {
+        let health = self.health();
+        let bar = |x: f32, wide: f32, i: usize, c: Color| {
+            let share = |full: f32| (wide * full.clamp(0.0, 1.0)).ceil();
             draw_rectangle(x - 1.0, 19.0, wide + 2.0, 8.0, pal::INK);
             draw_rectangle(x, 20.0, wide, 6.0, pal::SLATE);
-            draw_rectangle(x, 20.0, (wide * full.clamp(0.0, 1.0)).ceil(), 6.0, c);
+            draw_rectangle(x, 20.0, share(self.recent[i]), 6.0, pal::WHITE);
+            draw_rectangle(x, 20.0, share(health[i]), 6.0, c);
         };
         match f.phase {
             Phase::Masks => {
@@ -245,24 +275,23 @@ impl Duel {
                 {
                     let x = W / 2.0 - 154.0 + i as f32 * 104.0;
                     let left = f.serpent.masks[i];
-                    bar(x, 100.0, left / d.serpent.mask, c);
+                    bar(x, 100.0, i, c);
                     art.centred(name, x + 50.0, 30.0, if left > 0.0 { c } else { pal::STEEL }, 1.0);
                 }
             }
             Phase::Open => {
                 art.centred("THE COMBINE", W / 2.0, 8.0, pal::WHITE, 1.0);
-                bar(W / 2.0 - 154.0, 308.0, f.serpent.hull / d.serpent.body, pal::RED);
+                bar(W / 2.0 - 154.0, 308.0, 0, pal::RED);
             }
-            Phase::Fight(stage) => {
+            Phase::Fight(_) => {
                 art.centred("TERRA", W / 2.0, 8.0, pal::WHITE, 1.0);
                 for i in 0..3 {
-                    let full = match i {
-                        i if i > 2 - stage => 0.0,
-                        i if i == 2 - stage => f.terra.hull / d.terra.hull,
-                        _ => 1.0,
-                    };
-                    bar(W / 2.0 - 154.0 + i as f32 * 104.0, 100.0, full, pal::LEAF);
+                    bar(W / 2.0 - 154.0 + i as f32 * 104.0, 100.0, i, pal::LEAF);
                 }
+            }
+            Phase::Gate => {
+                let way = if f.place == Place::Floor { "THE WAY UP IS OPEN" } else { "MAKE FOR THE TOP" };
+                art.centred(way, W / 2.0, 8.0, pal::YELLOW, 2.0);
             }
             Phase::Clamps => {
                 let left = f.clamps.iter().filter(|c| c.hull > 0.0).count();
@@ -320,10 +349,29 @@ impl Duel {
             }
         }
         // The wall, where it is in range.
-        for i in 0..120 {
-            let p = place(heading_vec(i as f32 * 0.05236) * f.defs.finale.arena.radius);
+        let rim = |p: Vec2| {
+            let p = place(p);
             if p.length() < r - 1.0 {
                 draw_rectangle((c.x + p.x).round(), (c.y + p.y).round(), 2.0, 2.0, pal::STEEL);
+            }
+        };
+        let half = f.defs.finale.climb.half_width;
+        let (middle, wide) = f.round();
+        if f.has_round() {
+            let way_in = |p: Vec2| (p.y < middle.y) == (f.place == Place::Floor) && (p.x - middle.x).abs() < half;
+            let round = (0..120).map(|i| middle + heading_vec(i as f32 * 0.05236) * wide);
+            round.filter(|p| !f.gate_open() || !way_in(*p)).for_each(rim);
+        }
+        if f.has_shaft() {
+            let (top, bottom) = match (f.place, f.gate_open()) {
+                (Place::Floor, _) => (f32::NEG_INFINITY, -chord(wide, half)),
+                (_, true) => (middle.y + chord(wide, half), f.base),
+                _ => (f32::NEG_INFINITY, f.base),
+            };
+            let up = (0..56).map(|i| ((me.y / 40.0).floor() + i as f32 - 28.0) * 40.0);
+            up.filter(|y| (top..bottom).contains(y)).for_each(|y| [-half, half].iter().for_each(|&x| rim(vec2(x, y))));
+            if f.place == Place::Shaft {
+                (-6..=6).for_each(|i| rim(vec2(i as f32 / 6.0 * half, f.base)));
             }
         }
         let dot = |p: Vec2, size: f32, col: Color, pin: bool| {
@@ -336,7 +384,7 @@ impl Duel {
         };
         f.pods.iter().for_each(|p| dot(p.pos, 2.0, pal::SKY, true));
         match f.phase {
-            Phase::Join | Phase::Masks | Phase::Open | Phase::Dying => {
+            Phase::Join | Phase::Masks | Phase::Open | Phase::Dying | Phase::Gate if f.foe == Foe::Serpent => {
                 let colours = [pal::RED, pal::YELLOW, pal::ORCHID];
                 for s in f.serpent.segs.iter().rev() {
                     let c = colours[s.owner];
@@ -348,7 +396,7 @@ impl Duel {
                     dot(c.pos, if c.lit { 2.5 } else { 1.0 }, if c.lit { pal::YELLOW } else { pal::GREY }, c.lit)
                 });
             }
-            Phase::Arrival | Phase::Fight(_) | Phase::Breach => dot(f.terra.pos, 3.0, pal::LEAF, true),
+            Phase::Arrival | Phase::Fight(_) | Phase::Breach | Phase::Gate => dot(f.terra.pos, 3.0, pal::LEAF, true),
             _ => {}
         }
         if (self.time * 8.0) as i32 % 2 == 0 {
@@ -368,6 +416,7 @@ impl Duel {
             Phase::Clamps if f.clamps.iter().any(|c| c.lit && c.hull > 0.0) => {
                 Some(format!("[{}] Shoot the lit clamp", key("Space", "RB")))
             }
+            Phase::Gate => Some(format!("[{}] Afterburner: follow it up", key("Shift", "A"))),
             Phase::Escape => {
                 Some(format!("[{}] Afterburner   [{}] Shoot the wreckage", key("Shift", "A"), key("Space", "RB")))
             }
@@ -379,8 +428,14 @@ impl Duel {
                     Act::Gale { .. } if f.foe == Foe::Terra && f.terra.stage == 0 => {
                         Some("Keep out of the wind: turn the way it turns, or get far away".into())
                     }
+                    Act::Gust { .. } => Some("Fly through the gap in each wall of wind".into()),
                     _ if !self.bombed && f.jet.bombs > 0 => {
-                        Some(format!("[{}] Bombs burst in the air: drop them as you pass over", key("K", "B")))
+                        let (burn, bomb) = (key("Shift", "A"), key("K", "B"));
+                        Some(if f.foe == Foe::Terra && f.place == Place::Shaft {
+                            format!("[{burn}] Afterburner: close in   [{bomb}] Bombs land just ahead of you")
+                        } else {
+                            format!("[{bomb}] Bombs burst in the air: drop them as you pass over")
+                        })
                     }
                     _ => None,
                 }

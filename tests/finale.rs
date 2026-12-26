@@ -2,9 +2,10 @@
 
 use redline_sortie::{
     data::{Defs, JetKind},
-    finale::{Finale, Foe, Phase, pilot::Pilot, talk::Talk},
-    world::{DT, Input},
+    finale::{Event, Finale, Foe, Phase, Place, pilot::Pilot, talk::Talk},
+    world::{DT, Input, angle_diff},
 };
+use std::f32::consts::PI;
 use std::sync::Arc;
 
 struct Run {
@@ -13,6 +14,10 @@ struct Run {
     inputs: Vec<Input>,
     /// When each phase began.
     phases: Vec<(Phase, f32)>,
+    /// Damage taken in the shaft, and the furthest the nose was from straight up
+    /// there with the pilot in control.
+    shaft_damage: f32,
+    turned: f32,
 }
 
 fn fly(kind: JetKind, foe: Foe, seed: u32, care: f32) -> Run {
@@ -21,12 +26,27 @@ fn fly(kind: JetKind, foe: Foe, seed: u32, care: f32) -> Run {
     let mut talk = Talk::new(defs.script.clone());
     let mut pilot = Pilot::new(care, seed);
     let mut r = (vec![], vec![], vec![(f.phase, 0.0)]);
+    let (mut shaft_damage, mut turned) = (0.0, 0.0f32);
     talk.update(&f);
     for _ in 0..(25.0 * 60.0 / DT) as usize {
         let input = pilot.fly(&f);
         r.1.push(input);
         f.step(input);
         talk.update(&f);
+        if f.place == Place::Shaft && !f.gate_open() && f.flying() {
+            for e in &f.events {
+                if let Event::PlayerHit { damage, .. } = e {
+                    shaft_damage += damage;
+                }
+            }
+            if f.tumble <= 0.0 && f.phase_time > 1.0 {
+                turned = turned.max(angle_diff(-PI / 2.0, f.jet.heading).abs().to_degrees());
+            }
+            // Nothing worth aiming at is ever left behind for long.
+            if f.foe == Foe::Terra {
+                assert!(f.terra.pos.y < f.jet.pos.y - 100.0, "the jet passed her");
+            }
+        }
         assert!(f.jet.pos.is_finite() && f.jet.vel.is_finite() && f.jet.heading.is_finite());
         assert!(f.serpent.segs.iter().all(|s| s.pos.is_finite()) && f.terra.pos.is_finite());
         if let Some(c) = talk.current()
@@ -41,7 +61,7 @@ fn fly(kind: JetKind, foe: Foe, seed: u32, care: f32) -> Run {
             break;
         }
     }
-    Run { f, lines: r.0, inputs: r.1, phases: r.2 }
+    Run { f, lines: r.0, inputs: r.1, phases: r.2, shaft_damage, turned }
 }
 
 fn winnable(kind: JetKind, foe: Foe, care: f32) {
@@ -51,7 +71,14 @@ fn winnable(kind: JetKind, foe: Foe, care: f32) {
     });
     for r in &runs {
         let at: Vec<String> = r.phases.iter().map(|(p, t)| format!("{p:?} {t:.0}")).collect();
-        println!("{kind:?} {foe:?} care {care}: {:.0}s, {} lost [{}]", r.f.clock, r.f.losses, at.join(", "));
+        println!(
+            "{kind:?} {foe:?} care {care}: {:.0}s, {} lost, {:.0} damage in the shaft [{}]",
+            r.f.clock,
+            r.f.losses,
+            r.shaft_damage,
+            at.join(", ")
+        );
+        assert!(r.turned < 90.0, "it had to turn round in the shaft: {:.0} degrees", r.turned);
     }
     let wins = runs.iter().filter(|r| r.f.phase == Phase::Clear).count();
     assert!(wins >= 5, "{kind:?} beat {foe:?} only {wins} times in 6");
