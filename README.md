@@ -40,6 +40,19 @@ Nothing needs installing: the game is one file with its data built in.
 
 To update it, copy a new build over the old file.
 
+**Artwork.** Steam shows a blank tile for a non-Steam game until you give it
+pictures. Copy the `steam/` folder to the Deck too, then in desktop Steam:
+
+| Picture | Where to set it |
+| --- | --- |
+| `capsule.png` | Right-click the game's tile in the library grid, Manage, Set custom artwork |
+| `wide.png` | The same, on its tile under Recent Games on the library home page, once it has been played |
+| `hero.png` | Right-click the banner on the game's page, Set Custom Background |
+| `logo.png` | Right-click the banner again, Set Custom Logo |
+| `icon.png` | Right-click the game, Properties, and click the icon beside its name |
+
+The file picker may only list some file types; choose All Files if it looks empty.
+
 ### Other systems
 
 Windows, macOS and other Linux distributions should work but are untested. Reports

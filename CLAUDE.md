@@ -121,6 +121,9 @@ a hidden display, never on the user's desktop:
 - **Steam Deck** is the target. The user has one, and the game runs well on it as a
   non-Steam game; README.md has the steps. The build to copy goes in `target/deck/`:
   refresh it after a change they will want to try there.
+- **Steam artwork** is in `steam/`, for a non-Steam shortcut. `tools/gen_steam.py`
+  draws it from the sprites, so rerun it if the Kestrel, Dart or font changes. It
+  overwrites all five pictures. A real store page needs other sizes.
 - **Windows, macOS and ARM Linux** pass `cargo check` but nobody has run them. The
   user has no Windows or Mac machine; others may test later. Checking them from
   Linux needs `tiled` without its default `zstd` feature, which compiles C (the map
